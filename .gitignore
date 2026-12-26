@@ -1,0 +1,4 @@
+ios/build/
+ios/sim/
+ios/BusLive-Test.ipa
+ios/*.otf

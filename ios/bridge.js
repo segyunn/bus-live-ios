@@ -1,0 +1,209 @@
+(() => {
+  if (location.hostname !== 'chltmddbsbus.vercel.app') return;
+  let wasTracking = false, wasGps = false;
+  const send = value => window.webkit.messageHandlers.busLive.postMessage(value);
+  const percent = value => (parseFloat(value) || 0) / 100;
+
+  function readDiagram() {
+    const track = document.querySelector('#live-subway .subway-track');
+    if (!track) return null;
+    let bubble = '', crowd = '', crowdColor = '', ratio = 0.5;
+    const nodes = [...track.querySelectorAll('.st-node')].map(node => {
+      const label = node.querySelector('.st-name');
+      const dot = node.querySelector('.st-dot');
+      const chevron = node.querySelector('.pos-chevron-dot, .pos-chevron-between');
+      const tag = node.querySelector('.transit-badge-between, .badge-cur, .badge-arrive');
+      if (tag) {
+        const span = tag.querySelector('span');
+        bubble = [...tag.childNodes].filter(n => n !== span).map(n => n.textContent).join('').trim();
+        crowd = span ? span.textContent.trim() : '';
+        const rgb = span ? getComputedStyle(span).color.match(/[0-9]+/g) : null;
+        crowdColor = rgb ? '#' + rgb.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('') : '';
+      }
+      const between = !!chevron && chevron.classList.contains('pos-chevron-between');
+      if (between) ratio = parseFloat(chevron.style.getPropertyValue('--between-ratio')) || 0.5;
+      const kind = ['turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
+        .find(k => dot && dot.classList.contains('dot-' + k));
+      return {
+        name: label.textContent.trim().slice(0, 40),
+        style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
+        dot: dot ? (kind || 'stop') : '',
+        mark: dot ? dot.textContent.trim() : '',
+        chevron: chevron ? (between ? 'between' : 'dot') : '',
+        left: !!node.querySelector('.st-line-left'),
+        right: !!node.querySelector('.st-line-right'),
+        gap: !!node.querySelector('.ellipsis-between'),
+        count: node.querySelector('.ellipsis-count')?.textContent || '',
+        passed: !!dot && dot.classList.contains('dot-passed')
+      };
+    });
+    const passedBar = track.querySelector('.subway-passed-bar');
+    return { nodes, bubble, crowd, crowdColor, ratio,
+      passed: percent(passedBar?.style.width),
+      main: state.theme.main, line: state.theme.line };
+  }
+
+  // 웹의 백그라운드 알림 표시 대신 앱 알림 상태를 보여줘요.
+  function showAppBadge() {
+    const badge = document.getElementById('bg-status-badge');
+    if (!badge || window.__busNotify === undefined) return;
+    const text = window.__busNotify ? '● 앱 알림 ON' : '⚠ 아이폰 알림 꺼짐';
+    if (badge.textContent === text) return;
+    badge.className = badge.className.replace(/\b(hidden|on|warn|err|clickable)\b/g, '').trim() + (window.__busNotify ? ' on' : ' err');
+    badge.textContent = text;
+    badge.onclick = null;
+  }
+
+  // 웹의 아래 메뉴는 숨기고, 앱이 아이폰 탭 막대를 대신 띄워요.
+  const style = document.createElement('style');
+  document.documentElement.classList.add('native-app');
+  style.textContent = '.bottom-nav{display:none!important}.app{padding-bottom:112px!important}html.native-app{--tabbar:96px}'
+    + 'body.has-guide-pill .app{padding-bottom:calc(var(--tabbar) + 68px)!important}'
+    // 아이폰 탭 막대의 윗면은 바닥에서 약 90px 이에요.
+    // 탭 막대 뒤로 지나가는 글자가 겹쳐 보이지 않게 바탕색으로 흐리게 덮어요. 팝업·입력 중에는 빼요.
+    + 'html:not(.bus-covered) body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:112px;z-index:900;pointer-events:none;'
+    + 'background:linear-gradient(to top,var(--bg) 80px,color-mix(in srgb,var(--bg) 80%,transparent) 92px,transparent)}';
+  // 지도 보기·실시간 현황 끄기 버튼을 같은 너비로 놓아요.
+  style.textContent += '#live-view .bottom-actions-row{gap:6px}'
+    + '#live-view .bottom-actions-row .btn{flex:1 1 0!important;min-width:0;padding:10px 2px!important;'
+    + 'font-size:clamp(.76rem,3.6vw,.86rem)!important;white-space:nowrap}';
+  // 앱처럼 길게 눌러도 글자 선택 창이 안 뜨고, 누르면 살짝 눌려요.
+  // 뒤로가기와 길찾기 버튼은 앱의 유리 버튼·아래 메뉴가 대신해요. 뒤로가기 자리는 남겨 둬요.
+  style.textContent += '#app-back,#app-reset{visibility:hidden!important}.app-title-row>button[onclick*="nav"]{display:none!important}';
+  // 버전은 제목 바로 오른쪽에 두고 별도의 줄을 만들지 않아요.
+  style.textContent += '.app-title-row h1:has(>.bus-app-version){display:flex;align-items:baseline;gap:8px;white-space:nowrap}'
+    + '.bus-app-version{font-size:12px;font-weight:600;color:var(--text-muted);letter-spacing:normal;white-space:nowrap}';
+  // 두 번 눌러 확대되거나, 입력 칸을 누를 때 화면이 커지지 않게 해요.
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+  document.head.appendChild(style);
+
+  // 끈 알림(노선·차량·정류장)은 앱을 다시 열어도 꺼진 채로 둬요.
+  const OFF_KEY = 'busLiveOffTrip';
+  const tripKey = () => JSON.stringify([state.routeObj?.id, state.pickedVeh, state.targetOrd]);
+  const liveButton = document.createElement('button');
+  liveButton.type = 'button';
+  liveButton.id = 'btn-live-activity';
+  liveButton.className = 'btn btn-ghost';
+  const paintLiveButton = () => {
+    const off = typeof state !== 'undefined' && localStorage.getItem(OFF_KEY) === tripKey();
+    const label = off ? '실시간 현황 켜기' : '실시간 현황 끄기';
+    if (liveButton.textContent !== label) liveButton.textContent = label;
+  };
+  liveButton.textContent = '실시간 현황 끄기';
+  liveButton.onclick = () => {
+    if (localStorage.getItem(OFF_KEY) === tripKey()) localStorage.removeItem(OFF_KEY);
+    else localStorage.setItem(OFF_KEY, tripKey());
+    paintLiveButton();
+    snapshot();
+  };
+  document.querySelector('#live-view .bottom-actions-row')?.appendChild(liveButton);
+
+  const tap = event => {
+    if (event.target.closest('button:not(:disabled), [onclick], label, summary')) send({ haptic: 'light' });
+  };
+  document.addEventListener('click', tap, true);
+  window.__busBack = () => { if (typeof appBack === 'function') { appBack(); reportNav(); } };
+
+  // 탭만 전환합니다. 알림과 실시간 현황 설정은 알림 화면에서 직접 종료할 때까지 유지합니다.
+  window.__busTab = tab => {
+    switchBottomTab(tab);
+    reportNav();
+  };
+  window.__busShowVersion = version => {
+    const title = document.querySelector('.app-title-row h1');
+    if (!title || !version) return;
+    let tag = title.querySelector('.bus-app-version');
+    if (!tag) {
+      tag = document.createElement('span');
+      tag.className = 'bus-app-version';
+      title.appendChild(tag);
+    }
+    tag.textContent = '앱 ' + version;
+  };
+  let lastNav = '';
+  function reportNav() {
+    const board = document.getElementById('nav-tab-board');
+    if (!board) return;
+    const nav = board.classList.contains('active') ? 'board'
+      : document.getElementById('nav-tab-nav')?.classList.contains('active') ? 'nav' : 'route';
+    // 팝업이나 글자 입력 중에는 메뉴가 가리지 않게 숨겨요.
+    const covered = !!document.querySelector('dialog[open], .modal-backdrop:not(.hidden)')
+      || !!document.activeElement?.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])');
+    const button = document.getElementById('app-back');
+    const back = !!button && !button.disabled && !covered;
+    document.documentElement.classList.toggle('bus-covered', covered);
+    // 초기화 버튼은 화면에 고정하면 지도 버튼을 가려서, 맨 위에 있을 때만 띄워요.
+    const reset = !covered && window.scrollY < 12 && !!document.getElementById('app-reset');
+    const next = [nav, covered, back, reset].join();
+    if (next === lastNav) return;
+    lastNav = next;
+    send({ nav, covered, back, reset });
+  }
+  new MutationObserver(reportNav).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'open', 'disabled'] });
+  document.addEventListener('focusin', reportNav);
+  addEventListener('scroll', reportNav, { passive: true });
+  document.addEventListener('focusout', () => setTimeout(reportNav, 50));
+  reportNav();
+
+  function snapshot() {
+    if (typeof state === 'undefined') return;
+    if (state.timer) { showAppBadge(); paintLiveButton(); }
+    const tracking = Boolean(state.timer);
+    const gps = tracking && state.trackMode === 'GPS';
+    if (gps !== wasGps) send({ gpsTracking: gps });
+    wasGps = gps;
+    if (tracking && !wasTracking) send({ haptic: 'success' });
+    if (!tracking && wasTracking) send({ stop: true });
+    wasTracking = tracking;
+    if (!tracking || !state.lastFound || state.lastFound.veh_no !== state.pickedVeh) return;
+    const found = state.lastFound;
+    const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
+    const number = text('#live-header .route-no');
+    const endpoints = [...document.querySelectorAll('#live-header .ep-name')].map(e => e.textContent).join(' - ');
+    const diagram = readDiagram();
+    if (!number || !diagram || !diagram.nodes.length || !Number.isFinite(found.diff)) return;
+    // 웹 카드와 같은 상태 문장이에요. 「으로/로」는 웹의 withEuro 가 받침을 보고 정해요.
+    const next = state.stations.find(s => s.ord === found.ord + 1)?.name;
+    const status = found.in_transit && next ? `${withEuro(next)} 이동 중`
+      : state.trackMode === 'GPS' ? `${found.name} 부근` : `${found.name}에 정차 중`;
+    const checkedAt = found.fetched_at || 0;
+    const eta = text('#live-main-info .remain-time');
+    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta,
+      key: tripKey(),
+      alertSteps: [...state.alertSteps],
+      checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > 25000),
+      boarding: state.alarmMode === 'BOARD',
+      target: state.stations.find(s => s.ord === state.targetOrd)?.name || '',
+      diagram: JSON.stringify(diagram) });
+  }
+
+  setInterval(snapshot, 1000);
+  // 앱이 강제로 꺼지면서 남은 실시간 현황은, 다시 열었을 때 알림이 없으면 지워요.
+  setTimeout(() => { if (typeof state !== 'undefined' && !state.timer) send({ stop: true }); }, 10000);
+  // 도착 직후 웹이 화면을 바꿔도 놓치지 않게, 노선도가 그려지면 바로 읽어요.
+  const subway = document.getElementById('live-subway');
+  if (subway) new MutationObserver(snapshot).observe(subway, { childList: true, subtree: true });
+  document.addEventListener('bus-alert-settings', snapshot);
+  document.addEventListener('bus-alarm-stop', snapshot);
+  document.addEventListener('bus-gps-start', snapshot);
+
+  // 화면이 꺼져 있거나 다른 앱을 쓸 때는 아이폰이 위치를 줄 때마다 이 함수를 불러요.
+  let refreshedAt = 0, refreshing = false;
+  window.__busTick = (lat, lon, timestamp, accuracy) => {
+    if (typeof state === 'undefined' || !state.timer) return snapshot();
+    if (state.trackMode === 'GPS' && (timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
+    if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
+    else { state.userLat = lat; state.userLon = lon; }
+    if (state.trackMode === 'GPS' && typeof refreshLive === 'function') {
+      void refreshLive({ cachedOnly: true }).finally(snapshot);
+      return;
+    }
+    if (!refreshing && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
+      refreshing = true;
+      refreshedAt = Date.now();
+      refreshLive().finally(() => { refreshing = false; snapshot(); });
+    } else {
+      snapshot();
+    }
+  };
+})();

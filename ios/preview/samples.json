@@ -1,0 +1,639 @@
+[
+ {
+  "file": "far",
+  "number": "340",
+  "endpoints": "강동공영차고지 - 강남역",
+  "summary": "8개 전 · 약 8분 22초 후 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "bold",
+     "dot": "",
+     "mark": "",
+     "chevron": "dot",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "롯데백화점",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": true,
+     "count": "+4",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "롯데백화점",
+     "style": "bold",
+     "dot": "turn",
+     "mark": "회차🔔",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "1641 저상",
+   "crowd": "",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.25,
+   "main": "#386DE8",
+   "line": "#749BF0"
+  },
+  "status": "잠실파크리오아파트상가.올림픽회관으로 이동 중",
+  "target": "도곡1차아이파크.역삼청소년센터"
+ },
+ {
+  "file": "near",
+  "number": "N31",
+  "endpoints": "강동공영차고지 - 국민대",
+  "summary": "2개 전 · 약 4분 46초 후 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "롯데백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": false,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "신세계백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "남산3호터널",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "between",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "alert",
+     "dot": "turn",
+     "mark": "회차🚨",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "1641 저상",
+   "crowd": "",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.6667000000000001,
+   "main": "#1D4ED8",
+   "line": "#60A5FA"
+  },
+  "status": "몽촌토성역에 정차 중",
+  "target": "롯데백화점"
+ },
+ {
+  "file": "end",
+  "number": "53",
+  "endpoints": "금강호휴게소 - 군산시청",
+  "summary": "6개 전 · 이 버스의 도착 시간 정보가 아직 없어요",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "bold",
+     "dot": "",
+     "mark": "",
+     "chevron": "dot",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "롯데백화점",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": true,
+     "count": "+4",
+     "passed": false
+    },
+    {
+     "name": "신세계백화점",
+     "style": "bold",
+     "dot": "target",
+     "mark": "🔔",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "서울역버스환승센터",
+     "style": "",
+     "dot": "end",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": false,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "2052 저상",
+   "crowd": "여유",
+   "crowdColor": "#4ade80",
+   "ratio": 0.5,
+   "passed": 0.25,
+   "main": "#d9622b",
+   "line": "#e8956a"
+  },
+  "status": "롯데백화점으로 이동 중",
+  "target": "몽촌토성역"
+ },
+ {
+  "file": "soon",
+  "number": "N31",
+  "endpoints": "강동공영차고지 - 국민대",
+  "summary": "곧 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "롯데백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": false,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "신세계백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "남산3호터널",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "between",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "alert",
+     "dot": "turn",
+     "mark": "회차🚨",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "1641 저상",
+   "crowd": "",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.6667000000000001,
+   "main": "#1D4ED8",
+   "line": "#60A5FA"
+  },
+  "status": "롯데백화점으로 이동 중",
+  "target": "몽촌토성역"
+ },
+ {
+  "file": "long",
+  "number": "N31",
+  "endpoints": "강동공영차고지 - 국민대",
+  "summary": "11개 전 · 약 18분 26초 후 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "롯데백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": false,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "신세계백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "남산3호터널",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "between",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "alert",
+     "dot": "turn",
+     "mark": "회차🚨",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "6338 저상",
+   "crowd": "혼잡",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.6667000000000001,
+   "main": "#1D4ED8",
+   "line": "#60A5FA"
+  },
+  "status": "잠실파크리오아파트상가.올림픽회관으로 이동 중",
+  "target": "도곡1차아이파크.역삼청소년센터"
+ },
+ {
+  "file": "trunc",
+  "number": "N31",
+  "endpoints": "강동공영차고지종점.환승센터 - 국민대학교정문.북악관앞",
+  "summary": "11개 전 · 약 18분 26초 후 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "롯데백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": false,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "신세계백화점",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "남산3호터널",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "between",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "alert",
+     "dot": "turn",
+     "mark": "회차🚨",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "6338 저상",
+   "crowd": "혼잡",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.6667000000000001,
+   "main": "#1D4ED8",
+   "line": "#60A5FA"
+  },
+  "status": "잠실파크리오아파트상가.올림픽회관으로 이동 중",
+  "target": "도곡1차아이파크.역삼청소년센터"
+ },
+ {
+  "file": "gap",
+  "number": "N31",
+  "endpoints": "강동공영차고지 - 강남역",
+  "summary": "10개 전 · 약 15분 25초 후 도착",
+  "diagram": {
+   "nodes": [
+    {
+     "name": "풍납동극동.쌍용아파트",
+     "style": "passed",
+     "dot": "passed",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": true
+    },
+    {
+     "name": "잠실파크리오아파트상가.올림픽회관",
+     "style": "bold",
+     "dot": "",
+     "mark": "",
+     "chevron": "dot",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "몽촌토성역",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "롯데백화점",
+     "style": "",
+     "dot": "stop",
+     "mark": "",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": true,
+     "count": "+7",
+     "passed": false
+    },
+    {
+     "name": "잠실래미안아이파크.잠실르엘",
+     "style": "bold",
+     "dot": "target",
+     "mark": "🔔",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    },
+    {
+     "name": "롯데백화점",
+     "style": "bold",
+     "dot": "turn",
+     "mark": "회차🔔",
+     "chevron": "",
+     "left": true,
+     "right": true,
+     "gap": false,
+     "count": "",
+     "passed": false
+    }
+   ],
+   "bubble": "1641 저상",
+   "crowd": "",
+   "crowdColor": "",
+   "ratio": 0.5,
+   "passed": 0.25,
+   "main": "#386DE8",
+   "line": "#749BF0"
+  },
+  "status": "잠실파크리오아파트상가.올림픽회관으로 이동 중",
+  "target": "도곡1차아이파크.역삼청소년센터"
+ }
+]

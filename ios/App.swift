@@ -1,0 +1,319 @@
+import ActivityKit
+import CoreLocation
+import SwiftUI
+import UserNotifications
+import WebKit
+
+@main struct BusLiveApp: App {
+    var body: some Scene { WindowGroup { Root() } }
+}
+
+struct Root: View {
+    @StateObject private var nav = Nav()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            BusWeb(nav: nav).ignoresSafeArea(edges: .bottom)
+            if !nav.covered {
+                GlassTabBar(nav: nav).frame(height: 70).ignoresSafeArea(edges: .bottom)
+                    .offset(y: 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if nav.canGoBack {
+                GlassCircleButton(icon: "chevron.left", label: "이전 화면") { nav.back() }
+                    .padding(.leading, 12).padding(.top, 16)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if nav.canReset {
+                GlassCircleButton(icon: "arrow.triangle.2.circlepath", label: "초기화") { nav.reset() }
+                    .padding(.trailing, 12).padding(.top, 16)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: nav.covered)
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: nav.canGoBack)
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: nav.canReset)
+    }
+}
+
+struct BusWeb: UIViewRepresentable {
+    static let host = "chltmddbsbus.vercel.app"
+    let nav: Nav
+    func makeCoordinator() -> Bridge { Bridge(nav) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(context.coordinator, name: "busLive")
+        config.userContentController.addUserScript(WKUserScript(source: Bundle.main.url(forResource: "bridge", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // 어느 설치 파일이 깔렸는지 화면에서 바로 보이게 버전을 넘겨요.
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        config.userContentController.addUserScript(WKUserScript(source: "window.__busShowVersion && window.__busShowVersion('\(version)')", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        let web = WKWebView(frame: .zero, configuration: config)
+        let swipe = UIScreenEdgePanGestureRecognizer(target: context.coordinator, action: #selector(Bridge.swipeBack(_:)))
+        swipe.edges = .left
+        swipe.delegate = context.coordinator
+        web.addGestureRecognizer(swipe)
+        context.coordinator.web = web
+        web.uiDelegate = context.coordinator
+        nav.web = web
+        web.load(URLRequest(url: URL(string: "https://\(Self.host)/")!))
+        #if targetEnvironment(simulator)
+        // 가상 아이폰에서 화면별 사진을 찍을 때만 써요.
+        if let demo = ProcessInfo.processInfo.environment["BUS_DEMO"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { web.evaluateJavaScript(demo) }
+        }
+        #endif
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+    static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "busLive")
+    }
+
+    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
+        weak var web: WKWebView?
+        private let location = CLLocationManager()
+        private var tick = 0
+        private var activity: Activity<Trip>? = Activity<Trip>.activities.first
+        private var key: String?
+        private var updated = Date.distantPast
+        private var alerts = TripAlerts()
+        private var lastContent: Trip.ContentState?
+        private var islandRotation: Task<Void, Never>?
+        private var trackingLocation = false
+        private var gpsTracking = false
+
+        private let nav: Nav
+
+        init(_ nav: Nav) {
+            self.nav = nav
+            super.init()
+            location.delegate = self
+            UNUserNotificationCenter.current().delegate = self
+            location.desiredAccuracy = kCLLocationAccuracyBest
+            location.pausesLocationUpdatesAutomatically = false
+            location.allowsBackgroundLocationUpdates = true
+            location.showsBackgroundLocationIndicator = true
+        }
+
+        func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+            guard gpsTracking || UIApplication.shared.applicationState == .background,
+                  let fix = locations.last, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 150 else { return }
+            let here = fix.coordinate
+            web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
+        }
+
+        func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == BusWeb.host,
+                  message.frameInfo.securityOrigin.protocol == "https", let data = message.body as? [String: Any] else { return }
+            #if targetEnvironment(simulator)
+            if let result = data["dailyCheck"] as? String, ProcessInfo.processInfo.environment["BUS_DEMO"] != nil {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("daily-check.txt")
+                try? result.write(to: file, atomically: true, encoding: .utf8)
+                return
+            }
+            #endif
+            if let tab = data["nav"] as? String {
+                nav.tab = tab
+                nav.covered = data["covered"] as? Bool ?? false
+                nav.canGoBack = data["back"] as? Bool ?? false
+                nav.canReset = data["reset"] as? Bool ?? false
+                return
+            }
+            if let kind = data["haptic"] as? String {
+                if kind == "success" { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                return
+            }
+            if let enabled = data["gpsTracking"] as? Bool {
+                gpsTracking = enabled
+                if enabled { startLocation() }
+                return
+            }
+            if data["stop"] as? Bool == true { gpsTracking = false; end(); key = nil; return }
+            guard let id = data["key"] as? String, let number = data["number"] as? String,
+                  let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
+                  let json = data["diagram"] as? String,
+                  let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
+            if key != id {
+                end()
+                key = id
+                updated = .distantPast
+                alerts = TripAlerts()
+                askNotification { _ in }
+            }
+            let target = data["target"] as? String ?? ""
+            let boarding = data["boarding"] as? Bool == true
+            let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
+            let timestamp = data["checkedAt"] as? Double ?? 0
+            let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
+            let expires = checkedAt.addingTimeInterval(25)
+            let stale = data["stale"] as? Bool == true || expires <= Date()
+            let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
+            if notify {
+                if left == 0 {
+                    send("\(number)번", boarding ? "\(target)에 버스가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+                } else {
+                    send("\(number)번 " + (boarding ? "승차할 버스 접근중" : "하차 준비") + " · \(left)개 전",
+                         "\(target)까지 \(left)정거장 남았습니다.", id: "bus-\(left)")
+                }
+            }
+            if left > 0, !alerts.arrived { startLocation() }
+            // 실시간 현황만 껐으면 알림과 위치 갱신은 그대로 둬요.
+            let live = data["live"] as? Bool ?? true
+            if !live, activity != nil { endActivities() }
+            var next = Trip.ContentState(left: left, eta: data["eta"] as? String ?? "", status: data["status"] as? String ?? "",
+                                         target: target, diagram: diagram, tick: tick, checkedAt: checkedAt, stale: stale)
+            next.alternate = lastContent?.alternate ?? false
+            if left == 0 {
+                islandRotation?.cancel()
+                islandRotation = nil
+                guard notify else { return }
+                // 도착 알림이 나갈 시간을 주고 위치 사용을 멈춰요.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    if self.alerts.arrived || self.key == nil { self.stopLocation() }
+                }
+                if let activity {
+                    self.activity = nil
+                    Task { await activity.end(.init(state: next, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15))) }
+                }
+                return
+            }
+            // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
+            guard live, !alerts.arrived, next != lastContent,
+                  (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
+                    || Date().timeIntervalSince(updated) >= 2 else { return }
+            tick += 1
+            var moving = next
+            moving.tick = tick
+            let content = ActivityContent(state: moving, staleDate: stale ? Date() : expires)
+            if let activity { Task { await activity.update(content) } }
+            else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints), content: content, pushType: nil) }
+            if activity != nil {
+                lastContent = moving
+                startIslandRotation()
+            }
+            updated = Date()
+        }
+
+        // 아이폰의 위치 허용 창 다음에 웹 화면이 같은 것을 한 번 더 묻지 않게 해요(비공개 설정).
+        @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+        func allowLocation(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
+                           decision: @escaping (WKPermissionDecision) -> Void) {
+            decision(origin.host == BusWeb.host && origin.protocol == "https" ? .grant : .prompt)
+        }
+
+        // 화면 왼쪽 끝에서 밀면 이전 화면으로 가요.
+        @objc func swipeBack(_ swipe: UIScreenEdgePanGestureRecognizer) {
+            if swipe.state == .ended, swipe.translation(in: swipe.view).x > 60 { nav.back() }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        // 웹의 confirm/alert 창은 앱에서 그냥은 안 떠서, 아이폰 알림창으로 보여줘요.
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in completionHandler(false) })
+            let ends = message.contains("종료") || message.contains("삭제")
+            alert.addAction(UIAlertAction(title: ends ? "확인" : "설정하기", style: ends ? .destructive : .default) { _ in completionHandler(true) })
+            if !present(alert, from: webView) { completionHandler(false) }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "확인", style: .default) { _ in completionHandler() })
+            if !present(alert, from: webView) { completionHandler() }
+        }
+
+        private func present(_ alert: UIAlertController, from webView: WKWebView) -> Bool {
+            guard var top = webView.window?.rootViewController else { return false }
+            while let next = top.presentedViewController { top = next }
+            if top is UIAlertController { return false }
+            top.present(alert, animated: true)
+            return true
+        }
+
+        private func askNotification(_ done: @escaping (Bool) -> Void) {
+            #if targetEnvironment(simulator)
+            // 자동 화면 점검에서만 권한 창을 띄우지 않습니다. 알림 시점 검사는 CheckAlerts가 담당합니다.
+            if ProcessInfo.processInfo.environment["BUS_DEMO"] != nil { done(false); return }
+            #endif
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                DispatchQueue.main.async {
+                    self.web?.evaluateJavaScript("window.__busNotify = \(granted)")
+                    done(granted)
+                }
+            }
+        }
+
+        private func send(_ title: String, _ body: String, id: String) {
+            askNotification { granted in
+                guard granted else { return }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            }
+        }
+
+        // 앱을 보고 있을 때도 배너와 소리로 알려요.
+        func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+            completionHandler([.banner, .list, .sound])
+        }
+
+        private func end() {
+            stopLocation()
+            endActivities()
+        }
+
+        private func stopLocation() {
+            location.stopUpdatingLocation()
+            trackingLocation = false
+        }
+
+        private func startLocation() {
+            guard !trackingLocation else { return }
+            trackingLocation = true
+            if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
+            location.startUpdatingLocation()
+        }
+
+        // 전에 남은 것까지 모두 꺼요. 도착해서 곧 사라질 화면은 그대로 둬요.
+        // iOS가 앱 실행을 허용하는 동안 축소 화면의 두 정보를 번갈아 갱신해요.
+        @MainActor private func startIslandRotation() {
+            guard islandRotation == nil else { return }
+            islandRotation = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+                    catch { return }
+                    guard let self, let activity = self.activity, var state = self.lastContent else { return }
+                    state.alternate = !(state.alternate ?? false)
+                    self.lastContent = state
+                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(25)
+                    await activity.update(.init(state: state, staleDate: state.stale == true ? Date() : expires))
+                }
+            }
+        }
+
+        private func endActivities() {
+            islandRotation?.cancel()
+            islandRotation = nil
+            activity = nil
+            lastContent = nil
+            updated = .distantPast
+            for old in Activity<Trip>.activities where old.activityState == .active || old.activityState == .stale {
+                Task { await old.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+    }
+}

@@ -1,0 +1,385 @@
+import SwiftUI
+
+struct RouteDiagram: Codable, Hashable {
+    struct Node: Codable, Hashable {
+        var name, style, dot, mark, chevron: String
+        var left, right, gap: Bool
+        var count: String
+        var passed: Bool
+    }
+    var nodes: [Node]
+    var bubble, crowd, crowdColor: String
+    var ratio, passed: Double
+    var main, line: String
+}
+
+extension Color {
+    init(hex: String, shade: Double = 1) {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x64748B
+        self.init(red: Double(value >> 16 & 255) / 255 * shade, green: Double(value >> 8 & 255) / 255 * shade, blue: Double(value & 255) / 255 * shade)
+    }
+}
+
+// 웹 화면과 같은 Pretendard 를 써요. 크기는 고정이라 노선도 자리가 밀리지 않아요.
+extension Font {
+    static func app(_ size: CGFloat, _ weight: Font.Weight) -> Font {
+        let name = weight == .black ? "Black" : weight == .heavy ? "ExtraBold" : weight == .bold ? "Bold"
+            : weight == .semibold ? "SemiBold" : weight == .regular ? "Regular" : "Medium"
+        return .custom("Pretendard-" + name, fixedSize: size)
+    }
+}
+
+private let dotFill = Color.white
+private let passedFill = Color(hex: "#94A3B8")
+private let muted = Color(hex: "#94A3B8")
+private let faint = Color(hex: "#A3AEBD")
+private let passedLine = Color(hex: "#475569")
+
+struct RouteHeader: View {
+    var number, endpoints, highlight, rest, detail: String
+    var numberColor: Color
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                RouteNumber(number: number, color: numberColor, size: 28)
+                Spacer(minLength: 0)
+                StopCount(highlight: highlight, rest: rest, size: 27)
+            }
+            RouteInfoRow(endpoints: endpoints, detail: detail)
+        }
+    }
+}
+
+// "340(평일)번"의 괄호 부분은 웹처럼 작게 써요.
+struct RouteNumber: View {
+    var number: String
+    var color: Color
+    var size: CGFloat
+
+    var body: some View {
+        let main = String(number.prefix { $0 != "(" })
+        (Text(main).font(.app(size, .black)).foregroundColor(color)
+            + Text(String(number.dropFirst(main.count))).font(.app(size * 0.55, .black)).foregroundColor(color)
+            + Text("번").font(.app(size * 0.72, .heavy)).foregroundColor(.white))
+            .lineLimit(1).minimumScaleFactor(0.6)
+    }
+}
+
+struct StopCount: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var highlight, rest: String
+    var size: CGFloat
+
+    var body: some View {
+        (Text(highlight).font(.app(size, .black)).foregroundColor(Color(hex: "#FF6B5E"))
+            + Text(rest).font(.app(size * 0.74, .heavy)).foregroundColor(.white))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+    }
+}
+
+// 번호 아래 줄: 왼쪽 기점–종점, 오른쪽 도착 시간. 겹치면 기점과 종점을 각각 줄여요.
+struct RouteInfoRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var endpoints, detail: String
+    var endpointsSize: CGFloat = 12
+    var detailSize: CGFloat = 15
+
+    var body: some View {
+        HStack(spacing: 8) {
+            names.font(.app(endpointsSize, .semibold)).foregroundColor(.white.opacity(0.85))
+            Spacer(minLength: 0)
+            if !detail.isEmpty {
+                Text(shortDetail).font(.app(detailSize, .bold)).foregroundColor(.white.opacity(0.95))
+                    .lineLimit(1).fixedSize().layoutPriority(1)
+                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+            }
+        }
+        .frame(height: 17)
+    }
+
+    @ViewBuilder private var names: some View {
+        let parts = endpoints.components(separatedBy: " - ")
+        if parts.count == 2 {
+            HStack(spacing: 0) {
+                Text(parts[0]).lineLimit(1)
+                Text(" - ").fixedSize()
+                Text(parts[1]).lineLimit(1)
+            }
+        } else {
+            Text(endpoints).lineLimit(1)
+        }
+    }
+
+    // 웹의 "약 13분 25초 후 도착"은 "13분 25초 후"로 줄여요. 갱신 시각 같은 뒷말은 빼요.
+    private var shortDetail: String {
+        let first = detail.components(separatedBy: " · ").first ?? detail
+        if first.contains("정보가 아직 없") { return "시간 정보 없음" }
+        guard first.hasSuffix(" 후 도착") else { return first }
+        let text = first.dropLast(3)
+        return String(text.hasPrefix("약 ") ? text.dropFirst(2) : text)
+    }
+}
+
+struct LockActivityCard: View {
+    var header: RouteHeader
+    var diagram: RouteDiagram
+    var tick = 0
+    var status, target: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            header.padding(.horizontal, 6)
+            RouteCard(diagram: diagram, tick: tick)
+            StatusRow(status: status, target: target)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+enum IslandLayout {
+    static let numberSize: CGFloat = 29
+    static let countSize: CGFloat = 28
+    // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
+    static let sideInset: CGFloat = 15
+    static let topMargin: CGFloat = 10
+    static let headlineHeight: CGFloat = 36
+    // 큰 글씨와 기점·종점 줄 사이에 여백을 남겨 서로 겹치지 않게 해요.
+    static let detailsTopInset: CGFloat = -10
+
+    static func headline<Label: View>(_ label: Label, edge: Edge.Set) -> some View {
+        label.fixedSize(horizontal: false, vertical: true)
+            .frame(height: headlineHeight)
+            .padding(edge, sideInset)
+    }
+}
+
+struct CompactIslandLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var text: String
+    var color: Color
+
+    var body: some View {
+        Text(text).font(.app(16, .semibold)).foregroundColor(color)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+    }
+}
+
+// 펼친 아일랜드의 카메라 아래에 배치되는 내용. 잠금 화면은 이 여백을 쓰지 않아요.
+struct ExpandedIslandDetails: View {
+    var endpoints, detail, status, target: String
+    var diagram: RouteDiagram
+    var tick = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 14.5)
+                .padding(.horizontal, 14)
+            RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
+            StatusRow(status: status, target: target, compact: true).padding(.horizontal, 16)
+        }
+    }
+}
+
+struct RouteCard: View {
+    enum Density { case standard, island }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var diagram: RouteDiagram
+    var tick = 0
+    var density: Density = .standard
+    private var dotY: CGFloat { density == .island ? 16 : 23 }
+    private var labelTop: CGFloat { density == .island ? 28 : 36 }
+    private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
+    private var labelHeight: CGFloat { density == .island ? 22 : 23 }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let slot = geometry.size.width / CGFloat(max(diagram.nodes.count, 1))
+            let line = Color(hex: diagram.line)
+            ZStack(alignment: .topLeading) {
+                // 선, 지나온 구간, 빛을 모두 둥근 선 모양 안에서만 보여줘요.
+                ZStack(alignment: .topLeading) {
+                    Rectangle().fill(line)
+                    Rectangle().fill(passedLine).frame(width: geometry.size.width * diagram.passed)
+                    if !reduceMotion { wave(slot: slot, width: geometry.size.width) }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                .mask(track(slot: slot, width: geometry.size.width))
+                ForEach(diagram.nodes.indices, id: \.self) { i in
+                    let node = diagram.nodes[i]
+                    let x = slot * (CGFloat(i) + 0.5)
+                    if node.gap { gap(node.count).position(x: slot * CGFloat(i + 1), y: dotY) }
+                    if !node.dot.isEmpty && node.chevron != "dot" { dot(node).position(x: x, y: dotY) }
+                    if !node.chevron.isEmpty {
+                        chevron.position(x: node.chevron == "between" ? x + slot * diagram.ratio : x, y: dotY)
+                    }
+                    Text(balanced(node.name))
+                        .font(.app(density == .island ? 9 : 9.5, node.style == "bold" || node.style == "alert" ? .heavy : .medium))
+                        .minimumScaleFactor(0.85)
+                        .foregroundColor(node.style == "alert" ? Color(hex: "#FF6B5E") : node.style == "passed" || node.style == "skipped-stop" ? faint : .white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
+                        .position(x: x, y: labelTop + labelHeight / 2)
+                }
+                if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }), !diagram.bubble.isEmpty {
+                    let between = diagram.nodes[index].chevron == "between"
+                    let x = slot * (CGFloat(index) + 0.5 + (between ? diagram.ratio : 0))
+                    bubble(x: x, width: geometry.size.width)
+                }
+            }
+        }
+        .frame(height: labelTop + labelHeight)
+        .accessibilityElement(children: .combine)
+    }
+
+    // "환승센 / 터"처럼 한두 글자만 넘어가지 않게, 7~12글자 이름은 반씩 나눠요.
+    private func balanced(_ name: String) -> String {
+        guard (7...12).contains(name.count) else { return name }
+        let letters = Array(name), half = (letters.count + 1) / 2
+        let dot = letters.firstIndex(of: ".").map { $0 + 1 }
+        let cut = dot.flatMap { abs($0 - half) <= 1 ? $0 : nil } ?? half
+        return String(letters[..<cut]) + "\n" + String(letters[cut...])
+    }
+
+    private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
+        diagram.nodes.last?.right == true ? width : slot * (CGFloat(diagram.nodes.count) - 0.5)
+    }
+
+    // 생략 구간에서 끊기는 노선 선이에요. 끊긴 곳과 양 끝은 둥글게 처리해요.
+    private func track(slot: CGFloat, width: CGFloat) -> Path {
+        var start = diagram.nodes.first?.left == true ? 0 : slot / 2
+        let gaps = diagram.nodes.indices.filter { diagram.nodes[$0].gap }.map { slot * CGFloat($0 + 1) }
+        var path = Path()
+        for (from, to) in gaps.map({ ($0 - 9, $0 + 9) }) + [(lineEnd(slot: slot, width: width), width)] {
+            path.addRoundedRect(in: CGRect(x: start, y: dotY - 2.5, width: max(0, from - start), height: 5),
+                                cornerSize: CGSize(width: 2.5, height: 2.5))
+            start = to
+        }
+        return path
+    }
+
+    // 실시간 현황은 새 값을 받을 때만 최대 2초 움직일 수 있어서, 갱신마다 빛이 한 번 지나가요.
+    private func wave(slot: CGFloat, width: CGFloat) -> some View {
+        let start = width * diagram.passed
+        let length = max(0, lineEnd(slot: slot, width: width) - start)
+        // 움직이는 동안 빛이 지나온 구간이나 종점 너머로 새지 않게, 고정된 칸으로 한 번 더 가려요.
+        return ZStack {
+            LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+                .id(tick)
+                .transition(.push(from: .leading))
+        }
+        .frame(width: length, height: 5)
+        .animation(.linear(duration: 2), value: tick)
+        .position(x: start + length / 2, y: dotY)
+        .mask(Rectangle().frame(width: length, height: 5).position(x: start + length / 2, y: dotY))
+    }
+
+    private func bubble(x: CGFloat, width: CGFloat) -> some View {
+        let half: CGFloat = 40
+        let center = min(max(x, half), width - half)
+        return ZStack {
+            Path { path in
+                path.move(to: CGPoint(x: x - 3, y: bubbleHeight - 0.5))
+                path.addLine(to: CGPoint(x: x + 3, y: bubbleHeight - 0.5))
+                path.addLine(to: CGPoint(x: x, y: bubbleHeight + 2))
+            }.fill(.white)
+            (Text(diagram.bubble).foregroundColor(Color(hex: "#0F172A"))
+                + Text(diagram.crowd.isEmpty ? "" : " " + diagram.crowd)
+                    .foregroundColor(diagram.crowdColor.isEmpty ? Color(hex: "#0F172A") : Color(hex: diagram.crowdColor, shade: 0.6)))
+                .font(.app(8, .heavy))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 4).frame(height: bubbleHeight)
+                .background(.white, in: RoundedRectangle(cornerRadius: 4))
+                .frame(width: half * 2)
+                .position(x: center, y: bubbleHeight / 2)
+        }
+    }
+
+    private var chevron: some View {
+        let halo: CGFloat = density == .island ? 24 : 26
+        let rim: CGFloat = density == .island ? 19 : 21
+        let core: CGFloat = density == .island ? 15 : 16
+        return ZStack {
+            // 갱신될 때마다 밝아졌다 어두워지기를 번갈아 해요.
+            Circle().fill(Color(hex: diagram.line).opacity(tick % 2 == 0 ? 0.65 : 0.12))
+                .frame(width: halo, height: halo)
+                .animation(.easeInOut(duration: 2), value: tick)
+            Circle().fill(.white).frame(width: rim, height: rim).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+            Circle().fill(Color(hex: diagram.main)).frame(width: core, height: core)
+            Text("›").font(.app(14, .black)).foregroundColor(.white).offset(y: -1)
+        }
+    }
+
+    @ViewBuilder private func dot(_ node: RouteDiagram.Node) -> some View {
+        switch node.dot {
+        case "target", "alert", "arrive":
+            let border = node.dot == "target" ? "#F59E0B" : node.dot == "alert" ? "#EF4444" : "#0284C7"
+            let fill = node.dot == "target" ? "#FEF3C7" : node.dot == "alert" ? "#FEE2E2" : "#E0F2FE"
+            ZStack {
+                Circle().fill(Color(hex: fill))
+                Circle().strokeBorder(Color(hex: border), lineWidth: 2.5)
+                Text(node.mark).font(.app(9, .medium))
+            }.frame(width: 19, height: 19)
+        case "turn":
+            Text(node.mark.replacingOccurrences(of: "회차", with: "회차 ").trimmingCharacters(in: .whitespaces))
+                .font(.app(8, .heavy)).foregroundColor(Color(hex: "#0F172A"))
+                .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
+                .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
+                .fixedSize()
+        case "end":
+            ring(size: 16, width: 3.5, color: node.passed ? passedLine : muted, fill: node.passed ? passedFill : dotFill)
+        case "passed":
+            ring(size: 12, width: 2.5, color: passedLine, fill: passedFill)
+        default:
+            ring(size: 13, width: 2.8, color: node.dot == "skipped-stop" ? faint : Color(hex: diagram.line))
+        }
+    }
+
+    private func ring(size: CGFloat, width: CGFloat, color: Color, fill: Color = dotFill) -> some View {
+        Circle().fill(fill).overlay(Circle().strokeBorder(color, lineWidth: width)).frame(width: size, height: size)
+    }
+
+    private func gap(_ count: String) -> some View {
+        // 생략한 정류장 수는 정류장 이름과 겹치지 않게 선이 끊긴 자리에 놓아요.
+        ZStack {
+            if count.isEmpty {
+                HStack(spacing: 2.5) {
+                    ForEach(0..<3) { _ in Circle().fill(faint).frame(width: 3, height: 3) }
+                }
+            } else {
+                Text(count).font(.app(7.5, .heavy)).foregroundColor(.white)
+                    .padding(.horizontal, 2.5).padding(.vertical, 1.5)
+                    .background(passedLine, in: Capsule())
+                    .fixedSize()
+            }
+        }
+    }
+}
+
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 가운데를 …으로 줄여요.
+struct StatusRow: View {
+    var status, target: String
+    var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(status)
+            Spacer(minLength: 0)
+            Text(target.isEmpty ? "" : target + "까지").multilineTextAlignment(.trailing)
+        }
+        .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
+        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
+        .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
+        .frame(minHeight: compact ? 16 : 19)
+        // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
+        .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+    }
+}

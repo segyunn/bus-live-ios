@@ -1,0 +1,105 @@
+name: iPhone Live Activity test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios-live-test.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: 선택한 시점과 실제 도착 시에만 한 번씩 알림
+        working-directory: ios
+        run: |
+          swiftc -parse-as-library TripAlerts.swift preview/CheckAlerts.swift -o /tmp/check-alerts
+          /tmp/check-alerts
+      - run: brew install xcodegen
+      # 아래 메뉴와 실시간 현황 글꼴(Pretendard, SIL OFL)은 빌드할 때 받아요.
+      - working-directory: ios
+        run: |
+          for w in Regular Medium SemiBold Bold ExtraBold Black; do
+            curl -fsSL -o "Pretendard-$w.otf" "https://raw.githubusercontent.com/orioncactus/pretendard/v1.3.9/packages/pretendard/dist/public/static/Pretendard-$w.otf"
+          done
+      - working-directory: ios
+        run: |
+          swiftc -parse-as-library RouteDiagram.swift preview/Snapshot.swift -o /tmp/snapshot
+          /tmp/snapshot preview preview
+      - working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          app=build/Build/Products/Release-iphoneos/BusLive.app
+          test -d "$app/PlugIns/BusWidget.appex"
+          test -x "$app/PlugIns/BusWidget.appex/BusWidget"
+          read_version() { awk -F "'" -v key="$1:" '$1 ~ "^ *" key " *$" { print $2; exit }' project.yml; }
+          build_number=$(read_version CURRENT_PROJECT_VERSION)
+          version=$(read_version MARKETING_VERSION)
+          test -n "$build_number" && test -n "$version"
+          for plist in "$app/Info.plist" "$app/PlugIns/BusWidget.appex/Info.plist"; do
+             /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist" | grep -Fxq "$build_number"
+             /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" | grep -Fxq "$version"
+          done
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$app/PlugIns/BusWidget.appex/Info.plist" | grep -qx com.apple.widgetkit-extension
+          /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist" | grep -qx true
+          test -f "$app/bridge.js"
+          test -f "$app/Pretendard-SemiBold.otf"
+          test -f "$app/PlugIns/BusWidget.appex/Pretendard-SemiBold.otf"
+          test -f "$app/PlugIns/BusWidget.appex/Pretendard-Black.otf"
+          test -f "$app/PlugIns/BusWidget.appex/Pretendard-Regular.otf"
+          test -f "$app/Assets.car"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist" | grep -qx AppIcon
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist" | grep -q location
+          /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist" | grep -qx true
+          /usr/libexec/PlistBuddy -c 'Print :NSLocationWhenInUseUsageDescription' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :UILaunchScreen' "$app/Info.plist"
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry BusLive-Test.ipa Payload
+      # 가상 아이폰에서 실제로 실행해 화면을 찍어요.
+      - working-directory: ios
+        run: |
+          device=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone 17 ' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath sim build
+          xcrun simctl install "$device" sim/Build/Products/Release-iphonesimulator/BusLive.app
+          xcrun simctl privacy "$device" grant location kr.buspreview.live
+          xcrun simctl location "$device" set 35.8483197,127.1578906
+          xcrun simctl launch "$device" kr.buspreview.live
+          sleep 45
+          xcrun simctl io "$device" screenshot preview/app-screen.png
+          shoot() {
+            xcrun simctl terminate "$device" kr.buspreview.live
+            SIMCTL_CHILD_BUS_DEMO="$2" xcrun simctl launch "$device" kr.buspreview.live
+            sleep 35
+            xcrun simctl io "$device" screenshot "preview/$1.png"
+          }
+          stop='{st_id:"JUB306101094",node_id:"JUB306101094",ars_id:"JUB306101094",display_no:"31093",name:"전주역첫마중길",lat:35.8483197,lon:127.1578906,_cityCode:"35010",_cityName:"전라북도 전주시"}'
+          shoot app-favorites "$(cat preview/CheckDailyFlow.js)"
+          report="$(xcrun simctl get_app_container "$device" kr.buspreview.live data)/tmp/daily-check.txt"
+          cat "$report"
+          grep -qx OK "$report"
+          shoot app-nav "window.__busTab('nav')"
+          alarm="window.__busTab('route'); fetch('/api/bus?action=stations&cityCode=35030&routeId=ISB308000010').then(r => r.json()).then(d => { state.cityCode = '35030'; state.cityName = '익산시'; state.routeObj = { id: 'ISB308000010', raw_no: '1', route_type: '일반버스', name: '1번 시외.고속버스터미널 - 시외.고속버스터미널', _cityCode: '35030', _cityName: '익산시' }; state.stations = d.items; state.pickedVeh = 'GPS'; state.alarmMode = 'ALIGHT'; startLive(d.items[15].ord, true); setTimeout(toggleLiveMap, 4000); })"
+          xcrun simctl location "$device" set 35.9483,126.9576
+          shoot app-alarm "$alarm"
+          shoot app-alarm-scroll "$alarm; setTimeout(() => window.scrollTo(0, 420), 20000)"
+          xcrun simctl location "$device" set 35.8483197,127.1578906
+          shoot app-stop "window.__busTab('board'); setTimeout(() => pickBoardStopObject($stop), 3000)"
+          xcrun simctl ui "$device" appearance dark
+          shoot app-stop-dark "window.__busTab('board'); setTimeout(() => pickBoardStopObject($stop), 3000)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BusLive-Test
+          path: ios/BusLive-Test.ipa
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagram-preview
+          path: ios/preview/*.png
+          retention-days: 3
