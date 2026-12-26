@@ -18,7 +18,7 @@ import WidgetKit
                     IslandLayout.headline(
                         HStack(spacing: 4) {
                             Image(systemName: "bus.fill")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color(hex: context.state.diagram.line))
                                 .accessibilityHidden(true)
                             RouteNumber(number: context.attributes.number, color: Color(hex: context.state.diagram.line),
@@ -36,14 +36,13 @@ import WidgetKit
                 }
             } compactLeading: {
                 CompactBusInformation(number: context.attributes.number, count: isStale(context) ? "확인 중" : context.state.compact,
-                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true)
+                                      color: Color(hex: context.state.diagram.line), alternate: false)
             } compactTrailing: {
-                CompactIslandLabel(text: context.state.alternate == true ? context.attributes.number : (isStale(context) ? "확인 중" : context.state.compact),
-                                   color: context.state.alternate == true ? Color(hex: context.state.diagram.line) :
-                                    (!isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white))
+                CompactIslandLabel(text: isStale(context) ? "확인 중" : context.state.compact,
+                                   color: !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white)
             } minimal: {
-                Image(systemName: "bus.fill").foregroundColor(Color(hex: context.state.diagram.line))
-                    .accessibilityLabel("버스")
+                CompactBusInformation(number: nil, count: isStale(context) ? "확인 중" : context.state.compact,
+                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
             .keylineTint(Color(hex: context.state.diagram.line))
@@ -80,7 +79,8 @@ import WidgetKit
 
 private struct CompactBusInformation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var number, count: String
+    var number: String?
+    var count: String
     var color: Color
     var alternate: Bool
 
@@ -94,7 +94,8 @@ private struct CompactBusInformation: View {
                     Image(systemName: "bus.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(color)
-                    CompactIslandLabel(text: number, color: color)
+                        .accessibilityLabel("버스")
+                    if let number { CompactIslandLabel(text: number, color: color) }
                 }
                 .transition(.opacity)
             }

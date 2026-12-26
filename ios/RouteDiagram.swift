@@ -139,8 +139,8 @@ struct LockActivityCard: View {
 }
 
 enum IslandLayout {
-    static let numberSize: CGFloat = 29
-    static let countSize: CGFloat = 28
+    static let numberSize: CGFloat = 27
+    static let countSize: CGFloat = 26
     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
     static let sideInset: CGFloat = 15
     static let topMargin: CGFloat = 10
@@ -175,7 +175,7 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 14.5)
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11, detailSize: 13)
                 .padding(.horizontal, 14)
             RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
             StatusRow(status: status, target: target, compact: true).padding(.horizontal, 16)
