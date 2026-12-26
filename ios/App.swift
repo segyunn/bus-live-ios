@@ -15,11 +15,13 @@ struct Root: View {
         ZStack(alignment: .bottom) {
             BusWeb(nav: nav).ignoresSafeArea(edges: .bottom)
             if !nav.covered {
-                GlassTabBar(nav: nav).frame(height: 70).ignoresSafeArea(edges: .bottom)
-                    .offset(y: 14)
+                GlassTabBar(nav: nav)
+                    .frame(height: 70)
+                    .padding(.bottom, 34)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .overlay(alignment: .topLeading) {
             if nav.canGoBack {
                 GlassCircleButton(icon: "chevron.left", label: "이전 화면") { nav.back() }
