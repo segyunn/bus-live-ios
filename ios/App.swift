@@ -17,7 +17,7 @@ struct Root: View {
             if !nav.covered {
                 GlassTabBar(nav: nav)
                     .frame(height: 70)
-                    .padding(.bottom, 34)
+                    .padding(.bottom, 14)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
