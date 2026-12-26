@@ -59,6 +59,12 @@ jobs:
           mkdir Payload
           cp -R "$app" Payload/
           zip -qry BusLive-Test.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BusLive-Test
+          path: ios/BusLive-Test.ipa
+          if-no-files-found: error
+          retention-days: 3
       # 가상 아이폰에서 실제로 실행해 화면을 찍어요.
       - working-directory: ios
         run: |
@@ -92,12 +98,6 @@ jobs:
           shoot app-stop "window.__busTab('board'); setTimeout(() => pickBoardStopObject($stop), 3000)"
           xcrun simctl ui "$device" appearance dark
           shoot app-stop-dark "window.__busTab('board'); setTimeout(() => pickBoardStopObject($stop), 3000)"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BusLive-Test
-          path: ios/BusLive-Test.ipa
-          if-no-files-found: error
-          retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
           name: diagram-preview
