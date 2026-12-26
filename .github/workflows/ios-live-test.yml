@@ -23,7 +23,15 @@ jobs:
         run: |
           swiftc -parse-as-library TripAlerts.swift preview/CheckAlerts.swift -o /tmp/check-alerts
           /tmp/check-alerts
-      - run: brew install xcodegen
+      - name: Install prebuilt XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 60 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          cd "$RUNNER_TEMP"
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       # 아래 메뉴와 실시간 현황 글꼴(Pretendard, SIL OFL)은 빌드할 때 받아요.
       - working-directory: ios
         run: |
