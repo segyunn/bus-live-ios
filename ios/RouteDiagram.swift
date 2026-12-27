@@ -161,8 +161,9 @@ struct CompactIslandLabel: View {
     var color: Color
 
     var body: some View {
-        Text(text).font(.app(16, .semibold)).foregroundColor(color)
-            .lineLimit(1).minimumScaleFactor(0.7)
+        Text(text).font(.app(text == "곧 도착" ? 12 : 16, .semibold)).foregroundColor(color)
+            .lineLimit(1).allowsTightening(true).minimumScaleFactor(text == "곧 도착" ? 0.45 : 0.7)
+            .layoutPriority(text == "곧 도착" ? 1 : 0)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
     }
 }
