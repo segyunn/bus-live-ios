@@ -44,7 +44,7 @@ struct RouteHeader: View {
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 RouteNumber(number: number, color: numberColor, size: 28)
                 Spacer(minLength: 0)
-                StopCount(highlight: highlight, rest: rest, size: 27)
+                StopCount(highlight: highlight, rest: rest, size: 28)
             }
             RouteInfoRow(endpoints: endpoints, detail: detail)
         }
@@ -72,8 +72,14 @@ struct StopCount: View {
     var size: CGFloat
 
     var body: some View {
-        (Text(highlight).font(.app(size, .black)).foregroundColor(Color(hex: "#FF6B5E"))
-            + Text(rest).font(.app(size * 0.74, .heavy)).foregroundColor(.white))
+        // 한글은 같은 크기의 숫자보다 커 보여서, 왼쪽 「N26번」처럼 숫자만 크게 쓰고 「개 전」은 작게 써요.
+        let digits = String(highlight.prefix { $0.isNumber })
+        let coral = Color(hex: "#FF6B5E")
+        // 폭 없는 글자로 줄 높이를 맞춰, 「도착」만 뜰 때도 번호와 같은 밑줄에 놓여요.
+        (Text("\u{200B}").font(.app(size, .black))
+            + Text(digits.isEmpty ? highlight : digits).font(.app(digits.isEmpty ? size * 0.8 : size, .black)).foregroundColor(coral)
+            + Text(digits.isEmpty ? "" : String(highlight.dropFirst(digits.count))).font(.app(size * 0.72, .heavy)).foregroundColor(coral)
+            + Text(rest).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.7)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
     }
@@ -84,10 +90,10 @@ struct RouteInfoRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var endpoints, detail: String
     var endpointsSize: CGFloat = 12
-    var detailSize: CGFloat = 15
+    var detailSize: CGFloat = 14
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             names.font(.app(endpointsSize, .semibold)).foregroundColor(.white.opacity(0.85))
             Spacer(minLength: 0)
             if !detail.isEmpty {
@@ -140,9 +146,9 @@ struct LockActivityCard: View {
 
 enum IslandLayout {
     static let numberSize: CGFloat = 27
-    static let countSize: CGFloat = 26
+    static let countSize: CGFloat = 27
     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
-    static let sideInset: CGFloat = 15
+    static let sideInset: CGFloat = 14
     static let topMargin: CGFloat = 10
     static let headlineHeight: CGFloat = 36
     // 큰 글씨와 기점·종점 줄 사이에 여백을 남겨 서로 겹치지 않게 해요.
@@ -178,8 +184,8 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11, detailSize: 13)
-                .padding(.horizontal, 14)
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
+                .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
             StatusRow(status: status, target: target, compact: true).padding(.horizontal, 16)
         }

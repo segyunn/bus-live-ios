@@ -97,10 +97,15 @@ private struct CompactBusInformation: View {
                 CompactIslandLabel(text: count, color: countColor, narrow: true)
                     .transition(.opacity)
             } else if let number {
-                // 양옆 너비는 왼쪽에 맞춰지므로, 아이콘을 빼고 번호만 둬서 아일랜드를 짧게 해요.
-                CompactIslandLabel(text: number, color: color)
-                    .accessibilityLabel("\(number)번 버스")
-                    .transition(.opacity)
+                HStack(spacing: 4) {
+                    Image(systemName: "bus.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(color)
+                    CompactIslandLabel(text: number, color: color)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(number)번 버스")
+                .transition(.opacity)
             } else {
                 Image(systemName: "bus.fill")
                     .font(.system(size: 15, weight: .semibold))
