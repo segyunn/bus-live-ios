@@ -6,6 +6,9 @@ on:
         description: IPA만 만들기
         type: boolean
         default: false
+      runner:
+        description: 빌드에 쓸 맥
+        default: macos-26-intel
   push:
     branches: [main]
     paths: ['ios/**', '.github/workflows/ios-live-test.yml']
@@ -13,10 +16,12 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode 26 선택
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: 선택한 시점과 실제 도착 시에만 한 번씩 알림
         if: ${{ !inputs.ipa_only }}
         working-directory: ios
