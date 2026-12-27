@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, fix/macos-intel-runner]
+    branches: [main]
     paths: ['ios/**', '.github/workflows/ios-live-test.yml']
 permissions:
   contents: read
