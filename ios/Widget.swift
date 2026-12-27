@@ -38,7 +38,7 @@ import WidgetKit
                 CompactBusInformation(number: context.attributes.number, count: isStale(context) ? "확인 중" : context.state.compact,
                                       color: Color(hex: context.state.diagram.line), alternate: false)
             } compactTrailing: {
-                CompactIslandLabel(text: isStale(context) ? "확인 중" : context.state.compact,
+                CompactIslandLabel(text: isStale(context) ? "\(context.state.left)개" : context.state.compact,
                                    color: !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white)
             } minimal: {
                 CompactBusInformation(number: nil, count: isStale(context) ? "확인 중" : context.state.compact,
