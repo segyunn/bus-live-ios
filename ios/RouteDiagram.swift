@@ -159,11 +159,13 @@ struct CompactIslandLabel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var text: String
     var color: Color
+    var narrow = false // 한쪽에만 뜨는 작은 표시는 "곧 도착"이 들어가게 줄여요.
 
     var body: some View {
-        Text(text).font(.app(text == "곧 도착" ? 12 : 16, .semibold)).foregroundColor(color)
-            .lineLimit(1).allowsTightening(true).minimumScaleFactor(text == "곧 도착" ? 0.45 : 0.7)
-            .layoutPriority(text == "곧 도착" ? 1 : 0)
+        let small = narrow && text == "곧 도착"
+        Text(text).font(.app(small ? 12 : 16, .semibold)).foregroundColor(color)
+            .lineLimit(1).allowsTightening(true).minimumScaleFactor(small ? 0.45 : 0.7)
+            .layoutPriority(small ? 1 : 0)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
     }
 }
@@ -214,9 +216,6 @@ struct RouteCard: View {
                     let x = slot * (CGFloat(i) + 0.5)
                     if node.gap { gap(node.count).position(x: slot * CGFloat(i + 1), y: dotY) }
                     if !node.dot.isEmpty && node.chevron != "dot" { dot(node).position(x: x, y: dotY) }
-                    if !node.chevron.isEmpty {
-                        chevron.position(x: node.chevron == "between" ? x + slot * diagram.ratio : x, y: dotY)
-                    }
                     Text(balanced(node.name))
                         .font(.app(density == .island ? 9 : 9.5, node.style == "bold" || node.style == "alert" ? .heavy : .medium))
                         .minimumScaleFactor(0.85)
@@ -227,10 +226,16 @@ struct RouteCard: View {
                         .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
-                if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }), !diagram.bubble.isEmpty {
+                if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }) {
                     let between = diagram.nodes[index].chevron == "between"
                     let x = slot * (CGFloat(index) + 0.5 + (between ? diagram.ratio : 0))
-                    bubble(x: x, width: geometry.size.width)
+                    // 원과 주변 빛, 말풍선이 같은 속도로 함께 움직여요.
+                    chevron.geometryGroup().position(x: x, y: dotY)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: tick)
+                    if !diagram.bubble.isEmpty {
+                        bubble(x: x, width: geometry.size.width).geometryGroup()
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: tick)
+                    }
                 }
             }
         }
@@ -309,7 +314,6 @@ struct RouteCard: View {
             // 갱신될 때마다 밝아졌다 어두워지기를 번갈아 해요.
             Circle().fill(Color(hex: diagram.line).opacity(tick % 2 == 0 ? 0.65 : 0.12))
                 .frame(width: halo, height: halo)
-                .animation(.easeInOut(duration: 2), value: tick)
             Circle().fill(.white).frame(width: rim, height: rim).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             Circle().fill(Color(hex: diagram.main)).frame(width: core, height: core)
             Text("›").font(.app(14, .black)).foregroundColor(.white).offset(y: -1)

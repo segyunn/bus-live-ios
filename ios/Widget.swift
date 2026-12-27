@@ -38,11 +38,11 @@ import WidgetKit
                 CompactBusInformation(number: context.attributes.number, count: compactCount(context),
                                       color: Color(hex: context.state.diagram.line), alternate: false)
             } compactTrailing: {
-                CompactIslandLabel(text: compactCount(context),
-                                   color: !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white)
+                CompactIslandLabel(text: compactCount(context), color: countColor(context))
             } minimal: {
                 CompactBusInformation(number: nil, count: compactCount(context),
-                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true)
+                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true,
+                                      countColor: countColor(context))
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
             .keylineTint(Color(hex: context.state.diagram.line))
@@ -61,6 +61,9 @@ import WidgetKit
     }
     private func compactCount(_ context: ActivityViewContext<Trip>) -> String {
         isStale(context) ? "\(context.state.left)개" : context.state.compact
+    }
+    private func countColor(_ context: ActivityViewContext<Trip>) -> Color {
+        !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white
     }
     private func isStale(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left > 0 && (context.isStale || context.state.stale == true)
@@ -86,21 +89,24 @@ private struct CompactBusInformation: View {
     var count: String
     var color: Color
     var alternate: Bool
+    var countColor = Color.white
 
     var body: some View {
         ZStack {
             if alternate {
-                CompactIslandLabel(text: count, color: .white)
+                CompactIslandLabel(text: count, color: countColor, narrow: true)
+                    .transition(.opacity)
+            } else if let number {
+                // 양옆 너비는 왼쪽에 맞춰지므로, 아이콘을 빼고 번호만 둬서 아일랜드를 짧게 해요.
+                CompactIslandLabel(text: number, color: color)
+                    .accessibilityLabel("\(number)번 버스")
                     .transition(.opacity)
             } else {
-                HStack(spacing: 3) {
-                    Image(systemName: "bus.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(color)
-                        .accessibilityLabel("버스")
-                    if let number { CompactIslandLabel(text: number, color: color) }
-                }
-                .transition(.opacity)
+                Image(systemName: "bus.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(color)
+                    .accessibilityLabel("버스")
+                    .transition(.opacity)
             }
         }
         .lineLimit(1)
