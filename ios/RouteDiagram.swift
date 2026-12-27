@@ -72,13 +72,10 @@ struct StopCount: View {
     var size: CGFloat
 
     var body: some View {
-        // 한글은 같은 크기의 숫자보다 커 보여서, 왼쪽 「N26번」처럼 숫자만 크게 쓰고 「개 전」은 작게 써요.
-        let digits = String(highlight.prefix { $0.isNumber })
-        let coral = Color(hex: "#FF6B5E")
-        // 폭 없는 글자로 줄 높이를 맞춰, 「도착」만 뜰 때도 번호와 같은 밑줄에 놓여요.
+        // 빨간 「3개」는 같은 크기로 써요. 한글이 커 보여서 번호보다 조금 작게 하고, 「전」은 「번」 크기예요.
+        // 폭 없는 글자로 줄 높이를 맞춰 번호와 같은 밑줄에 놓여요.
         (Text("\u{200B}").font(.app(size, .black))
-            + Text(digits.isEmpty ? highlight : digits).font(.app(digits.isEmpty ? size * 0.8 : size, .black)).foregroundColor(coral)
-            + Text(digits.isEmpty ? "" : String(highlight.dropFirst(digits.count))).font(.app(size * 0.72, .heavy)).foregroundColor(coral)
+            + Text(highlight).font(.app(size * 0.9, .black)).foregroundColor(Color(hex: "#FF6B5E"))
             + Text(rest).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.7)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
