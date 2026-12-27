@@ -35,13 +35,13 @@ import WidgetKit
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
-                CompactBusInformation(number: context.attributes.number, count: isStale(context) ? "확인 중" : context.state.compact,
+                CompactBusInformation(number: context.attributes.number, count: compactCount(context),
                                       color: Color(hex: context.state.diagram.line), alternate: false)
             } compactTrailing: {
-                CompactIslandLabel(text: isStale(context) ? "\(context.state.left)개" : context.state.compact,
+                CompactIslandLabel(text: compactCount(context),
                                    color: !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white)
             } minimal: {
-                CompactBusInformation(number: nil, count: isStale(context) ? "확인 중" : context.state.compact,
+                CompactBusInformation(number: nil, count: compactCount(context),
                                       color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
@@ -58,6 +58,9 @@ import WidgetKit
         let left = context.state.left
         if isStale(context) && left == 1 { return StopCount(highlight: "1개", rest: " 전", size: size) }
         return StopCount(highlight: left == 0 ? "도착" : left == 1 ? "곧 도착" : "\(left)개", rest: left <= 1 ? "" : " 전", size: size)
+    }
+    private func compactCount(_ context: ActivityViewContext<Trip>) -> String {
+        isStale(context) ? "\(context.state.left)개" : context.state.compact
     }
     private func isStale(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left > 0 && (context.isStale || context.state.stale == true)
