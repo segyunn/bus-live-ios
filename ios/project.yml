@@ -6,19 +6,19 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '43'
-    MARKETING_VERSION: '1.1.2'
+    CURRENT_PROJECT_VERSION: '44'
+    MARKETING_VERSION: '1.1.3'
 targets:
   BusLive:
     type: application
     platform: iOS
-    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf]
+    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
     info:
       path: AppInfo.plist
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        UIBackgroundModes: [location]
+        UIBackgroundModes: [location, audio]
         UIAppFonts: [Pretendard-SemiBold.otf]
     settings:
       base:

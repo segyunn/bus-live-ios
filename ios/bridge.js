@@ -145,6 +145,8 @@
   document.addEventListener('focusout', () => setTimeout(reportNav, 50));
   reportNav();
 
+  const soundOn = () => localStorage.getItem('bus_alert_sound') !== 'off';
+
   function snapshot() {
     if (typeof state === 'undefined') return;
     if (state.timer) { showAppBadge(); paintLiveButton(); }
@@ -170,6 +172,7 @@
     const eta = text('#live-main-info .remain-time');
     send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta,
       key: tripKey(),
+      sound: soundOn(),
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > 25000),
       boarding: state.alarmMode === 'BOARD',
@@ -177,6 +180,9 @@
       diagram: JSON.stringify(diagram) });
   }
 
+  // 앱이 블루투스 연결 상태를 알려줘요. 안내가 GPS 로 도착을 먼저 알면 앱에도 전해요.
+  send({ audioRoute: true });
+  document.addEventListener('bus-arrived', event => send({ arrived: true, sound: soundOn(), ...event.detail }));
   setInterval(snapshot, 1000);
   // 앱이 강제로 꺼지면서 남은 실시간 현황은, 다시 열었을 때 알림이 없으면 지워요.
   setTimeout(() => { if (typeof state !== 'undefined' && !state.timer) send({ stop: true }); }, 10000);

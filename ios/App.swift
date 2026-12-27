@@ -1,4 +1,5 @@
 import ActivityKit
+import AVFoundation
 import CoreLocation
 import SwiftUI
 import UserNotifications
@@ -75,7 +76,7 @@ struct BusWeb: UIViewRepresentable {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "busLive")
     }
 
-    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate {
         weak var web: WKWebView?
         private let location = CLLocationManager()
         private var tick = 0
@@ -95,6 +96,10 @@ struct BusWeb: UIViewRepresentable {
             super.init()
             location.delegate = self
             UNUserNotificationCenter.current().delegate = self
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
+            for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged), name: name, object: nil)
+            }
             location.desiredAccuracy = kCLLocationAccuracyBest
             location.pausesLocationUpdatesAutomatically = false
             location.allowsBackgroundLocationUpdates = true
@@ -120,6 +125,13 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             #endif
+            if data["audioRoute"] != nil { pushRoute(); return }
+            if data["arrived"] as? Bool == true {
+                guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
+                if data["sound"] as? Bool ?? true { playAlert(0, boarding: false) }
+                send(data["title"] as? String ?? "정류장 도착", data["body"] as? String ?? "", id: "bus-0")
+                return
+            }
             if let tab = data["nav"] as? String {
                 nav.tab = tab
                 nav.covered = data["covered"] as? Bool ?? false
@@ -158,6 +170,7 @@ struct BusWeb: UIViewRepresentable {
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
             if notify {
+                if data["sound"] as? Bool ?? true { playAlert(left, boarding: boarding) }
                 if left == 0 {
                     send("\(number)번", boarding ? "\(target)에 버스가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
                 } else {
@@ -262,7 +275,8 @@ struct BusWeb: UIViewRepresentable {
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
-                content.sound = .default
+                // 휴대폰 스피커로는 소리를 내지 않고 진동만 울려요. 소리는 블루투스로 playAlert 가 내요.
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("silent.caf"))
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
             }
         }
@@ -272,6 +286,51 @@ struct BusWeb: UIViewRepresentable {
                                     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
             completionHandler([.banner, .list, .sound])
         }
+
+        private var player: AVAudioPlayer?
+
+        private var bluetooth: Bool {
+            AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+                [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP].contains($0.portType)
+            }
+        }
+
+        private func pushRoute() {
+            web?.evaluateJavaScript("window.__busBluetooth = \(bluetooth); window.paintAlertSound && paintAlertSound()")
+        }
+
+        @objc func audioRouteChanged() {
+            DispatchQueue.main.async {
+                // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
+                if !self.bluetooth, self.player?.isPlaying == true { self.stopSound() }
+                self.pushRoute()
+            }
+        }
+
+        // 블루투스로 듣고 있을 때만 「솔!」 효과음과 안내를 재생해요.
+        private func playAlert(_ left: Int, boarding: Bool) {
+            guard bluetooth else { return }
+            // 녹음한 안내는 「하차까지」라서 승차 알림의 1~3전은 효과음만 내요.
+            let name = boarding && left > 0 ? "ding" : "alert-\(left)"
+            guard let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, options: [.duckOthers])
+                try session.setActive(true)
+                player = try AVAudioPlayer(contentsOf: url)
+                player?.delegate = self
+                player?.play()
+            } catch {}
+        }
+
+        private func stopSound() {
+            player?.stop()
+            player = nil
+            // 줄였던 음악 소리를 다시 키워요.
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+
+        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { stopSound() }
 
         private func end() {
             stopLocation()
