@@ -1,0 +1,32 @@
+workflows:
+  ios-ipa:
+    name: BusLive IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    environment:
+      xcode: latest
+    scripts:
+      - name: XcodeGen 설치
+        script: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip' | shasum -a 256 -c
+          unzip -qo /tmp/xcodegen.zip -d /tmp
+      - name: 글꼴 받기
+        script: |
+          set -euo pipefail
+          cd ios
+          for w in Regular Medium SemiBold Bold ExtraBold Black; do
+            curl -fsSL -o "Pretendard-$w.otf" "https://raw.githubusercontent.com/orioncactus/pretendard/v1.3.9/packages/pretendard/dist/public/static/Pretendard-$w.otf"
+          done
+      - name: IPA 만들기 (서명 없음)
+        script: |
+          set -euo pipefail
+          cd ios
+          /tmp/xcodegen/bin/xcodegen generate
+          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/BusLive.app Payload/
+          zip -qry BusLive-Test.ipa Payload
+    artifacts:
+      - ios/BusLive-Test.ipa
