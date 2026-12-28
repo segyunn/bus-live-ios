@@ -38,11 +38,12 @@ private let passedLine = Color(hex: "#475569")
 struct RouteHeader: View {
     var number, endpoints, highlight, rest, detail: String
     var numberColor: Color
+    var unit = "번"
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                RouteNumber(number: number, color: numberColor, size: 28)
+                RouteNumber(number: number, color: numberColor, size: 28, unit: unit)
                 Spacer(minLength: 0)
                 StopCount(highlight: highlight, rest: rest, size: 28)
             }
@@ -56,12 +57,13 @@ struct RouteNumber: View {
     var number: String
     var color: Color
     var size: CGFloat
+    var unit = "번" // 지하철은 「2호선」 뒤에 아무것도 붙이지 않아요.
 
     var body: some View {
         let main = String(number.prefix { $0 != "(" })
         (Text(main).font(.app(size, .black)).foregroundColor(color)
             + Text(String(number.dropFirst(main.count))).font(.app(size * 0.55, .black)).foregroundColor(color)
-            + Text("번").font(.app(size * 0.72, .heavy)).foregroundColor(.white))
+            + Text(unit).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.6)
     }
 }

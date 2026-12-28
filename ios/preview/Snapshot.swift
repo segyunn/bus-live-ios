@@ -3,6 +3,7 @@ import SwiftUI
 struct Sample: Decodable {
     var file, number, endpoints, summary, status, target: String
     var diagram: RouteDiagram
+    var unit: String? = nil
 }
 
 @main struct Snapshot {
@@ -59,11 +60,32 @@ struct Sample: Decodable {
             let route7Stops = ["군산영생교회", "서흥중학교", "주공4차", "수송코아루", "오투그란데", "금강호휴게소"]
             for (index, name) in route7Stops.enumerated() { edge.diagram.nodes[index].name = name }
             samples.append(edge)
+
+            // 지하철: 번호 뒤에 「번」이 없고, 긴 노선 이름도 잘리지 않아야 해요.
+            edge.file = "metro_2"
+            edge.unit = ""
+            edge.number = "2호선"
+            edge.endpoints = "성수 - 성수"
+            edge.summary = "3개 전 · 성수행"
+            edge.status = "역삼으로 이동 중"
+            edge.target = "홍대입구"
+            edge.diagram.bubble = "성수행"
+            edge.diagram.main = "#00A84D"
+            edge.diagram.line = "#4DC282"
+            for (index, name) in ["선릉", "역삼", "강남", "교대", "홍대입구", "신촌"].enumerated() { edge.diagram.nodes[index].name = name }
+            samples.append(edge)
+            edge.file = "metro_long"
+            edge.number = "수인분당선"
+            edge.endpoints = "청량리 - 인천"
+            edge.summary = "100개 전 · 행선지 미확인"
+            edge.diagram.main = "#E0A800"
+            edge.diagram.line = "#E9C24D"
+            samples.append(edge)
         }
         for sample in samples {
             let parts = sample.summary.components(separatedBy: "개 전 · ")
             let header = RouteHeader(number: sample.number, endpoints: sample.endpoints, highlight: parts.count > 1 ? parts[0] + "개" : sample.summary,
-                                     rest: parts.count > 1 ? " 전" : "", detail: parts.count > 1 ? parts[1] : "", numberColor: Color(hex: sample.diagram.line))
+                                     rest: parts.count > 1 ? " 전" : "", detail: parts.count > 1 ? parts[1] : "", numberColor: Color(hex: sample.diagram.line), unit: sample.unit ?? "번")
             // 유리 효과는 여기서 그릴 수 없어 어두운 반투명으로 대신해요.
             let lockContent = LockActivityCard(header: header, diagram: sample.diagram,
                                                status: sample.status, target: sample.target).frame(width: 370)
@@ -71,12 +93,12 @@ struct Sample: Decodable {
             print(sample.file, "lock screen height", lockHeight)
             if lockHeight > 160 { fatalError("lock screen too tall") }
             let lock = lockContent.background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 24))
-            let number = RouteNumber(number: header.number, color: header.numberColor, size: IslandLayout.numberSize)
+            let number = RouteNumber(number: header.number, color: header.numberColor, size: IslandLayout.numberSize, unit: header.unit)
             let count = StopCount(highlight: header.highlight, rest: header.rest, size: IslandLayout.countSize)
             let details = ExpandedIslandDetails(endpoints: header.endpoints, detail: header.detail,
                                                 status: sample.status, target: sample.target,
                                                 diagram: sample.diagram)
-            let islandWidth: CGFloat = sample.file == "wide_number" ? 345 : 374
+            let islandWidth: CGFloat = sample.file == "wide_number" || sample.file == "metro_long" ? 345 : 374
             let cameraWidth: CGFloat = 126, outerInset: CGFloat = 13, cameraGap: CGFloat = 4
             let sideWidth = (islandWidth - cameraWidth) / 2 - outerInset - cameraGap
             let leading = IslandLayout.headline(number, edge: .leading).frame(width: sideWidth, alignment: .leading)

@@ -17,12 +17,12 @@ import WidgetKit
                 DynamicIslandExpandedRegion(.leading) {
                     IslandLayout.headline(
                         HStack(spacing: 4) {
-                            Image(systemName: "bus.fill")
+                            Image(systemName: context.attributes.icon)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color(hex: context.state.diagram.line))
                                 .accessibilityHidden(true)
                             RouteNumber(number: context.attributes.number, color: Color(hex: context.state.diagram.line),
-                                        size: IslandLayout.numberSize)
+                                        size: IslandLayout.numberSize, unit: context.attributes.unit)
                         }, edge: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -35,14 +35,15 @@ import WidgetKit
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
-                CompactBusInformation(number: context.attributes.number, count: compactCount(context),
-                                      color: Color(hex: context.state.diagram.line), alternate: false)
+                CompactBusInformation(number: context.attributes.shortNumber, count: compactCount(context),
+                                      color: Color(hex: context.state.diagram.line), alternate: false,
+                                      rail: context.attributes.rail == true)
             } compactTrailing: {
                 CompactIslandLabel(text: compactCount(context), color: countColor(context))
             } minimal: {
                 CompactBusInformation(number: nil, count: compactCount(context),
                                       color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true,
-                                      countColor: countColor(context))
+                                      countColor: countColor(context), rail: context.attributes.rail == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
             .keylineTint(Color(hex: context.state.diagram.line))
@@ -52,7 +53,7 @@ import WidgetKit
         let count = count(context)
         return RouteHeader(number: context.attributes.number, endpoints: context.attributes.endpoints,
                            highlight: count.highlight, rest: count.rest, detail: detail(context),
-                           numberColor: Color(hex: context.state.diagram.line))
+                           numberColor: Color(hex: context.state.diagram.line), unit: context.attributes.unit)
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
@@ -83,6 +84,17 @@ import WidgetKit
     }
 }
 
+private extension Trip {
+    var icon: String { rail == true ? "tram.fill" : "bus.fill" }
+    var unit: String { rail == true ? "" : "번" }
+    // 접힌 아일랜드는 좁아서 긴 노선 이름은 「선」을 빼요. (수인분당선 → 수인분당, 인천 1호선 → 인천1)
+    var shortNumber: String {
+        guard rail == true, number.count > 4 else { return number }
+        return number.replacingOccurrences(of: "호선", with: "").replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "선", with: "")
+    }
+}
+
 private struct CompactBusInformation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var number: String?
@@ -90,6 +102,9 @@ private struct CompactBusInformation: View {
     var color: Color
     var alternate: Bool
     var countColor = Color.white
+    var rail = false
+
+    private var icon: String { rail ? "tram.fill" : "bus.fill" }
 
     var body: some View {
         ZStack {
@@ -98,19 +113,19 @@ private struct CompactBusInformation: View {
                     .transition(.opacity)
             } else if let number {
                 HStack(spacing: 4) {
-                    Image(systemName: "bus.fill")
+                    Image(systemName: icon)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(color)
                     CompactIslandLabel(text: number, color: color)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(number)번 버스")
+                .accessibilityLabel(rail ? "\(number) 지하철" : "\(number)번 버스")
                 .transition(.opacity)
             } else {
-                Image(systemName: "bus.fill")
+                Image(systemName: icon)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(color)
-                    .accessibilityLabel("버스")
+                    .accessibilityLabel(rail ? "지하철" : "버스")
                     .transition(.opacity)
             }
         }

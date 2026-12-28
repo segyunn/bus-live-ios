@@ -124,8 +124,8 @@
   function reportNav() {
     const board = document.getElementById('nav-tab-board');
     if (!board) return;
-    const nav = board.classList.contains('active') ? 'board'
-      : document.getElementById('nav-tab-nav')?.classList.contains('active') ? 'nav' : 'route';
+    const nav = ['board', 'nav', 'metro']
+      .find(name => document.getElementById('nav-tab-' + name)?.classList.contains('active')) || 'route';
     // 팝업이나 글자 입력 중에는 메뉴가 가리지 않게 숨겨요.
     const covered = !!document.querySelector('dialog[open], .modal-backdrop:not(.hidden)')
       || !!document.activeElement?.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])');
@@ -145,6 +145,7 @@
   document.addEventListener('focusout', () => setTimeout(reportNav, 50));
   reportNav();
 
+  const isRail = () => (state.routeObj?._cityCode || state.routeObj?.city) === 'METRO';
   const soundOn = () => localStorage.getItem('bus_alert_sound') !== 'off';
 
   function snapshot() {
@@ -170,11 +171,13 @@
       : state.trackMode === 'GPS' ? `${found.name} 부근` : `${found.name}에 정차 중`;
     const checkedAt = found.fetched_at || 0;
     const eta = text('#live-main-info .remain-time');
-    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta,
+    // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
+    const rail = isRail();
+    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
-      checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > 25000),
+      checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
       boarding: state.alarmMode === 'BOARD',
       target: state.stations.find(s => s.ord === state.targetOrd)?.name || '',
       diagram: JSON.stringify(diagram) });
@@ -198,8 +201,11 @@
   window.__busTick = (lat, lon, timestamp, accuracy) => {
     if (typeof state === 'undefined' || !state.timer) return snapshot();
     if (state.trackMode === 'GPS' && (timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
-    if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
-    else { state.userLat = lat; state.userLon = lon; }
+    // 지하철은 위치 신호를 화면이 꺼졌을 때 깨우는 데만 써요. 지하의 부정확한 위치는 기록하지 않아요.
+    if (!(isRail() && accuracy > 150)) {
+      if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
+      else { state.userLat = lat; state.userLon = lon; }
+    }
     if (state.trackMode === 'GPS' && typeof refreshLive === 'function') {
       void refreshLive({ cachedOnly: true }).finally(snapshot);
       return;

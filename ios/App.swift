@@ -88,6 +88,7 @@ struct BusWeb: UIViewRepresentable {
         private var islandRotation: Task<Void, Never>?
         private var trackingLocation = false
         private var gpsTracking = false
+        private var rail = false
 
         private let nav: Nav
 
@@ -108,7 +109,8 @@ struct BusWeb: UIViewRepresentable {
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
             guard gpsTracking || UIApplication.shared.applicationState == .background,
-                  let fix = locations.last, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 150 else { return }
+                  let fix = locations.last, fix.horizontalAccuracy >= 0,
+                  rail || fix.horizontalAccuracy <= 150 else { return } // 지하에서는 정확도가 낮아도 열차 정보를 새로 받아요.
             let here = fix.coordinate
             web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
         }
@@ -154,6 +156,7 @@ struct BusWeb: UIViewRepresentable {
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
                   let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
+            rail = data["rail"] as? Bool == true
             if key != id {
                 end()
                 key = id
@@ -166,16 +169,18 @@ struct BusWeb: UIViewRepresentable {
             let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
             let timestamp = data["checkedAt"] as? Double ?? 0
             let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
-            let expires = checkedAt.addingTimeInterval(25)
+            let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
             if notify {
                 if data["sound"] as? Bool ?? true { playAlert(left, boarding: boarding) }
+                let route = rail ? number : "\(number)번"
+                let vehicle = rail ? "열차" : "버스"
                 if left == 0 {
-                    send("\(number)번", boarding ? "\(target)에 버스가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+                    send(route, boarding ? "\(target)에 \(vehicle)가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
                 } else {
-                    send("\(number)번 " + (boarding ? "승차할 버스 접근중" : "하차 준비") + " · \(left)개 전",
-                         "\(target)까지 \(left)정거장 남았습니다.", id: "bus-\(left)")
+                    send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
+                         "\(target)까지 \(left)\(rail ? "개 역" : "정거장") 남았습니다.", id: "bus-\(left)")
                 }
             }
             if left > 0, !alerts.arrived { startLocation() }
@@ -208,7 +213,7 @@ struct BusWeb: UIViewRepresentable {
             moving.tick = tick
             let content = ActivityContent(state: moving, staleDate: stale ? Date() : expires)
             if let activity { Task { await activity.update(content) } }
-            else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints), content: content, pushType: nil) }
+            else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints, rail: rail), content: content, pushType: nil) }
             if activity != nil {
                 lastContent = moving
                 startIslandRotation()
@@ -360,7 +365,7 @@ struct BusWeb: UIViewRepresentable {
                     guard let self, let activity = self.activity, var state = self.lastContent else { return }
                     state.alternate = !(state.alternate ?? false)
                     self.lastContent = state
-                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(25)
+                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     await activity.update(.init(state: state, staleDate: state.stale == true ? Date() : expires))
                 }
             }

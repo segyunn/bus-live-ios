@@ -111,6 +111,7 @@ jobs:
           cat "$report"
           grep -qx OK "$report"
           shoot app-nav "window.__busTab('nav')"
+          shoot app-metro "window.__busTab('metro')"
           alarm="window.__busTab('route'); fetch('/api/bus?action=stations&cityCode=35030&routeId=ISB308000010').then(r => r.json()).then(d => { state.cityCode = '35030'; state.cityName = '익산시'; state.routeObj = { id: 'ISB308000010', raw_no: '1', route_type: '일반버스', name: '1번 시외.고속버스터미널 - 시외.고속버스터미널', _cityCode: '35030', _cityName: '익산시' }; state.stations = d.items; state.pickedVeh = 'GPS'; state.alarmMode = 'ALIGHT'; startLive(d.items[15].ord, true); setTimeout(toggleLiveMap, 4000); })"
           xcrun simctl location "$device" set 35.9483,126.9576
           shoot app-alarm "$alarm"
