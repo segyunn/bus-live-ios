@@ -130,7 +130,7 @@ struct BusWeb: UIViewRepresentable {
             if data["audioRoute"] != nil { pushRoute(); return }
             if data["arrived"] as? Bool == true {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
-                if data["sound"] as? Bool ?? true { playAlert(0, boarding: false) }
+                if data["sound"] as? Bool ?? true { playAlert(0) }
                 send(data["title"] as? String ?? "정류장 도착", data["body"] as? String ?? "", id: "bus-0")
                 return
             }
@@ -173,7 +173,7 @@ struct BusWeb: UIViewRepresentable {
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
             if notify {
-                if data["sound"] as? Bool ?? true { playAlert(left, boarding: boarding) }
+                if data["sound"] as? Bool ?? true { playAlert(left) }
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
                 if left == 0 {
@@ -313,10 +313,10 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 블루투스로 듣고 있을 때만 「솔!」 효과음과 안내를 재생해요.
-        private func playAlert(_ left: Int, boarding: Bool) {
+        private func playAlert(_ left: Int) {
             guard bluetooth else { return }
-            // 녹음한 안내는 「하차까지」라서 승차 알림의 1~3전은 효과음만 내요.
-            let name = boarding && left > 0 ? "ding" : "alert-\(left)"
+            // 녹음한 안내는 「도착까지」라서 승차·하차 알림에 같이 써요.
+            let name = "alert-\(left)"
             guard let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
             do {
                 let session = AVAudioSession.sharedInstance()
