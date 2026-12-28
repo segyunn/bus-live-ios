@@ -50,6 +50,8 @@ struct BusWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "busLive")
+        // 화면이 안 보일 때도 웹 화면이 버스·열차 정보를 계속 받게 해요.
+        config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.addUserScript(WKUserScript(source: Bundle.main.url(forResource: "bridge", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // 어느 설치 파일이 깔렸는지 화면에서 바로 보이게 버전을 넘겨요.
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -88,7 +90,6 @@ struct BusWeb: UIViewRepresentable {
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
-        private var trackingLocation = false
         private var gpsTracking = false
         private var rail = false
 
@@ -107,17 +108,20 @@ struct BusWeb: UIViewRepresentable {
             location.pausesLocationUpdatesAutomatically = false
             location.allowsBackgroundLocationUpdates = true
             location.showsBackgroundLocationIndicator = true
+            // 앱이 켜져 있는 동안에는 늘 위치를 받아요. 백그라운드에서는 새로 시작할 수 없어서 멈추지 않아요.
+            startLocation()
         }
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
             guard gpsTracking || UIApplication.shared.applicationState == .background,
-                  let fix = locations.last, fix.horizontalAccuracy >= 0,
-                  rail || fix.horizontalAccuracy <= 150 else { return } // 지하에서는 정확도가 낮아도 열차 정보를 새로 받아요.
+                  let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
             let here = fix.coordinate
             web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
         }
 
         func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { startLocation() }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == BusWeb.host,
@@ -150,7 +154,6 @@ struct BusWeb: UIViewRepresentable {
             }
             if let enabled = data["gpsTracking"] as? Bool {
                 gpsTracking = enabled
-                if enabled { startLocation() }
                 return
             }
             // 승차역에 도착한 뒤 길 안내가 하차 알림으로 넘어갔어요.
@@ -161,7 +164,7 @@ struct BusWeb: UIViewRepresentable {
                 send("하차 알림 시작", "설정된 정거장에 도착했습니다. 하차 알림을 시작합니다.", id: "bus-0")
                 return
             }
-            if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); end(); key = nil; return }
+            if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
@@ -175,7 +178,7 @@ struct BusWeb: UIViewRepresentable {
                     islandRotation = nil
                     lastContent = nil
                 } else {
-                    end()
+                    endActivities()
                 }
                 key = id
                 updated = .distantPast
@@ -217,7 +220,6 @@ struct BusWeb: UIViewRepresentable {
                     announce()
                 }
             }
-            if left > 0, !alerts.arrived { startLocation() }
             // 실시간 현황만 껐으면 알림과 위치 갱신은 그대로 둬요.
             let live = data["live"] as? Bool ?? true
             if !live, activity != nil { endActivities() }
@@ -228,12 +230,6 @@ struct BusWeb: UIViewRepresentable {
                 islandRotation?.cancel()
                 islandRotation = nil
                 guard notify else { return }
-                // 도착 알림이 나갈 시간을 주고 위치 사용을 멈춰요.
-                if !continues {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                        if self.alerts.arrived || self.key == nil { self.stopLocation() }
-                    }
-                }
                 if let activity {
                     self.activity = nil
                     Task { await activity.end(.init(state: next, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15))) }
@@ -376,19 +372,10 @@ struct BusWeb: UIViewRepresentable {
             pendingArrival = nil
         }
 
-        private func end() {
-            stopLocation()
-            endActivities()
-        }
-
-        private func stopLocation() {
-            location.stopUpdatingLocation()
-            trackingLocation = false
-        }
-
         private func startLocation() {
-            guard !trackingLocation else { return }
-            trackingLocation = true
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["BUS_DEMO"] != nil { return }
+            #endif
             if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
             location.startUpdatingLocation()
         }

@@ -204,9 +204,9 @@
   let refreshedAt = 0, refreshing = false;
   window.__busTick = (lat, lon, timestamp, accuracy) => {
     if (typeof state === 'undefined' || !state.timer) return snapshot();
-    if (state.trackMode === 'GPS' && (timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
-    // 지하철은 위치 신호를 화면이 꺼졌을 때 깨우는 데만 써요. 지하의 부정확한 위치는 기록하지 않아요.
-    if (!(isRail() && accuracy > 150)) {
+    if (state.trackMode === 'GPS' && (accuracy > 150 || timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
+    // 부정확한 위치는 화면이 꺼졌을 때 깨우는 데만 쓰고 기록하지 않아요.
+    if (accuracy <= 150) {
       if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
       else { state.userLat = lat; state.userLon = lon; }
     }
@@ -214,7 +214,8 @@
       void refreshLive({ cachedOnly: true }).finally(snapshot);
       return;
     }
-    if (!refreshing && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
+    // 앞선 조회가 백그라운드에서 멈춰 있으면 20초 뒤에는 다시 시도해요.
+    if ((!refreshing || Date.now() - refreshedAt >= 20000) && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
       refreshing = true;
       refreshedAt = Date.now();
       refreshLive().finally(() => { refreshing = false; snapshot(); });
