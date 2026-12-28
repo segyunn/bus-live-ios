@@ -179,6 +179,9 @@
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
       boarding: state.alarmMode === 'BOARD',
+      // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
+      continues: typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
+        && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1)),
       target: state.stations.find(s => s.ord === state.targetOrd)?.name || '',
       diagram: JSON.stringify(diagram) });
   }
@@ -186,6 +189,7 @@
   // 앱이 블루투스 연결 상태를 알려줘요. 안내가 GPS 로 도착을 먼저 알면 앱에도 전해요.
   send({ audioRoute: true });
   document.addEventListener('bus-arrived', event => send({ arrived: true, sound: soundOn(), ...event.detail }));
+  document.addEventListener('bus-boarded', () => { snapshot(); send({ boarded: true, sound: soundOn() }); });
   setInterval(snapshot, 1000);
   // 앱이 강제로 꺼지면서 남은 실시간 현황은, 다시 열었을 때 알림이 없으면 지워요.
   setTimeout(() => { if (typeof state !== 'undefined' && !state.timer) send({ stop: true }); }, 10000);

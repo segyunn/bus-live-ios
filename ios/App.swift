@@ -84,6 +84,8 @@ struct BusWeb: UIViewRepresentable {
         private var key: String?
         private var updated = Date.distantPast
         private var alerts = TripAlerts()
+        private var boardingArrived = false
+        private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
         private var trackingLocation = false
@@ -130,7 +132,7 @@ struct BusWeb: UIViewRepresentable {
             if data["audioRoute"] != nil { pushRoute(); return }
             if data["arrived"] as? Bool == true {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
-                if data["sound"] as? Bool ?? true { playAlert(0) }
+                if data["sound"] as? Bool ?? true { playAlert("alight-0") }
                 send(data["title"] as? String ?? "정류장 도착", data["body"] as? String ?? "", id: "bus-0")
                 return
             }
@@ -151,14 +153,30 @@ struct BusWeb: UIViewRepresentable {
                 if enabled { startLocation() }
                 return
             }
-            if data["stop"] as? Bool == true { gpsTracking = false; end(); key = nil; return }
+            // 승차역에 도착한 뒤 길 안내가 하차 알림으로 넘어갔어요.
+            if data["boarded"] as? Bool == true {
+                guard boardingArrived else { return }
+                cancelArrival()
+                if data["sound"] as? Bool ?? true { playAlert("board-start") }
+                send("하차 알림 시작", "설정된 정거장에 도착했습니다. 하차 알림을 시작합니다.", id: "bus-0")
+                return
+            }
+            if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); end(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
                   let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
             rail = data["rail"] as? Bool == true
             if key != id {
-                end()
+                cancelArrival()
+                // 백그라운드에서는 실시간 현황을 새로 만들 수 없어서, 같은 노선이면 그대로 이어 써요.
+                if key != nil, activity?.attributes.number == number, (activity?.attributes.rail == true) == rail {
+                    islandRotation?.cancel()
+                    islandRotation = nil
+                    lastContent = nil
+                } else {
+                    end()
+                }
                 key = id
                 updated = .distantPast
                 alerts = TripAlerts()
@@ -172,15 +190,31 @@ struct BusWeb: UIViewRepresentable {
             let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
+            // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
+            let continues = data["continues"] as? Bool == true
+            let boardNext = boarding && continues
             if notify {
-                if data["sound"] as? Bool ?? true { playAlert(left) }
+                let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
-                if left == 0 {
-                    send(route, boarding ? "\(target)에 \(vehicle)가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+                let announce: () -> Void = { [weak self] in
+                    guard let self else { return }
+                    if sound { self.playAlert("\(boarding ? "board" : "alight")-\(left)") }
+                    if left == 0 {
+                        self.send(route, boarding ? "\(target)에 \(vehicle)가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+                    } else {
+                        self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
+                                  "\(target)까지 \(left)\(rail ? "개 역" : "정거장") 남았습니다.", id: "bus-\(left)")
+                    }
+                }
+                if left == 0, boardNext {
+                    // 바로 하차 알림으로 넘어가면 「하차 알림 시작」 안내만 들려줘요.
+                    boardingArrived = true
+                    let work = DispatchWorkItem(block: announce)
+                    pendingArrival = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
                 } else {
-                    send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
-                         "\(target)까지 \(left)\(rail ? "개 역" : "정거장") 남았습니다.", id: "bus-\(left)")
+                    announce()
                 }
             }
             if left > 0, !alerts.arrived { startLocation() }
@@ -190,13 +224,15 @@ struct BusWeb: UIViewRepresentable {
             var next = Trip.ContentState(left: left, eta: data["eta"] as? String ?? "", status: data["status"] as? String ?? "",
                                          target: target, diagram: diagram, tick: tick, checkedAt: checkedAt, stale: stale)
             next.alternate = lastContent?.alternate ?? false
-            if left == 0 {
+            if left == 0, !boardNext {
                 islandRotation?.cancel()
                 islandRotation = nil
                 guard notify else { return }
                 // 도착 알림이 나갈 시간을 주고 위치 사용을 멈춰요.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                    if self.alerts.arrived || self.key == nil { self.stopLocation() }
+                if !continues {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                        if self.alerts.arrived || self.key == nil { self.stopLocation() }
+                    }
                 }
                 if let activity {
                     self.activity = nil
@@ -205,7 +241,7 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
-            guard live, !alerts.arrived, next != lastContent,
+            guard live, !alerts.arrived || boardNext, next != lastContent,
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
                     || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
@@ -313,11 +349,8 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 블루투스로 듣고 있을 때만 「솔!」 효과음과 안내를 재생해요.
-        private func playAlert(_ left: Int) {
-            guard bluetooth else { return }
-            // 녹음한 안내는 「도착까지」라서 승차·하차 알림에 같이 써요.
-            let name = "alert-\(left)"
-            guard let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
+        private func playAlert(_ name: String) {
+            guard bluetooth, let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, options: [.duckOthers])
@@ -336,6 +369,12 @@ struct BusWeb: UIViewRepresentable {
         }
 
         func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { stopSound() }
+
+        private func cancelArrival() {
+            boardingArrived = false
+            pendingArrival?.cancel()
+            pendingArrival = nil
+        }
 
         private func end() {
             stopLocation()
