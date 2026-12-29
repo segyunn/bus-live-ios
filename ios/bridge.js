@@ -166,9 +166,18 @@
     const diagram = readDiagram();
     if (!number || !diagram || !diagram.nodes.length || !Number.isFinite(found.diff)) return;
     // 웹 카드와 같은 상태 문장이에요. 「으로/로」는 웹의 withEuro 가 받침을 보고 정해요.
-    const next = state.stations.find(s => s.ord === found.ord + 1)?.name;
-    const status = found.in_transit && next ? `${withEuro(next)} 이동 중`
-      : state.trackMode === 'GPS' ? `${found.name} 부근` : `${found.name}에 정차 중`;
+    const nextStation = state.stations.find(s => s.ord === found.ord + 1);
+    const currentStation = state.stations.find(s => s.ord === found.ord);
+    const targetStation = state.stations.find(s => s.ord === state.targetOrd);
+    const named = (station, fallback = '') => {
+      const name = station?.name || fallback;
+      if (!isRail() || typeof metroTransferLabels !== 'function') return name;
+      return name + metroTransferLabels(station?.sid, state.routeObj.raw_no).map(x => `(${x.short})`).join('');
+    };
+    const next = nextStation?.name;
+    const status = found.in_transit && next ? `${named(nextStation)}${withEuro(next).slice(next.length)} 이동 중`
+      : state.trackMode === 'GPS' ? `${found.name} 부근` : `${named(currentStation, found.name)}에 정차 중`;
+    if (isRail()) diagram.displayTarget = named(targetStation);
     const checkedAt = found.fetched_at || 0;
     const eta = text('#live-main-info .remain-time');
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.

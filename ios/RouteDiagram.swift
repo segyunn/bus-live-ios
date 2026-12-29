@@ -11,6 +11,7 @@ struct RouteDiagram: Codable, Hashable {
     var bubble, crowd, crowdColor: String
     var ratio, passed: Double
     var main, line: String
+    var displayTarget: String? = nil
 }
 
 extension Color {
@@ -384,7 +385,7 @@ struct StatusRow: View {
             Text(target.isEmpty ? "" : target + "까지").multilineTextAlignment(.trailing)
         }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
-        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
+        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(status.contains("(") || target.contains("(") ? 0.65 : 0.85)
         .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
         .frame(minHeight: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.

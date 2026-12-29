@@ -31,7 +31,7 @@ final class Nav: ObservableObject {
 struct GlassTabBar: UIViewRepresentable {
     static let tabs = [
         (name: "nav", title: "길찾기", icon: "location.north.circle.fill"),
-        (name: "board", title: "탑승 알림", icon: "figure.wave"),
+        (name: "board", title: "승차 알림", icon: "figure.wave"),
         (name: "route", title: "하차 알림", icon: "bus.fill"),
         (name: "metro", title: "지하철", icon: "tram.fill")
     ]
