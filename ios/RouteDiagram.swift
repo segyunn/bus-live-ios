@@ -269,6 +269,7 @@ struct RouteCard: View {
 
     // "환승센 / 터"처럼 한두 글자만 넘어가지 않게, 7~12글자 이름은 반씩 나눠요.
     private func balanced(_ name: String) -> String {
+        if name.hasSuffix(" (미정차)") { return String(name.dropLast(6)) + "\n(미정차)" }
         guard (7...12).contains(name.count) else { return name }
         let letters = Array(name), half = (letters.count + 1) / 2
         let dot = letters.firstIndex(of: ".").map { $0 + 1 }
@@ -380,12 +381,19 @@ struct RouteCard: View {
             .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
             .fixedSize()
+        case "skipped-stop":
+            ring(size: 12, width: 1.6, color: faint)
+                .overlay {
+                    Capsule().fill(faint)
+                        .frame(width: 7.5, height: 1.5)
+                        .rotationEffect(.degrees(-45))
+                }
         case "end":
             ring(size: 16, width: 3.5, color: node.passed ? passedLine : muted, fill: node.passed ? passedFill : dotFill)
         case "passed":
             ring(size: 12, width: 2.5, color: passedLine, fill: passedFill)
         default:
-            ring(size: 13, width: 2.8, color: node.dot == "skipped-stop" ? faint : Color(hex: diagram.line))
+            ring(size: 13, width: 2.8, color: Color(hex: diagram.line))
         }
     }
 
