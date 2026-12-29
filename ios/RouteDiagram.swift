@@ -21,7 +21,10 @@ struct RouteDiagram: Codable, Hashable {
 
 extension Color {
     init(hex: String, shade: Double = 1) {
-        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x64748B
+        let raw = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        // CSS shorthand (#fff 등)을 RGB 6자리로 확장합니다.
+        let rgb = raw.count == 3 ? raw.map { String(repeating: String($0), count: 2) }.joined() : raw
+        let value = rgb.count == 6 ? (UInt32(rgb, radix: 16) ?? 0x64748B) : 0x64748B
         self.init(red: Double(value >> 16 & 255) / 255 * shade, green: Double(value >> 8 & 255) / 255 * shade, blue: Double(value & 255) / 255 * shade)
     }
 }
@@ -284,16 +287,19 @@ struct RouteCard: View {
     private func wave(slot: CGFloat, width: CGFloat) -> some View {
         let start = width * diagram.passed
         let length = max(0, lineEnd(slot: slot, width: width) - start)
-        // 움직이는 동안 빛이 지나온 구간이나 종점 너머로 새지 않게, 고정된 칸으로 한 번 더 가려요.
-        return ZStack {
-            LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                .id(tick)
-                .transition(.push(from: .leading))
-        }
-        .frame(width: length, height: 5)
-        .animation(.linear(duration: 2), value: tick)
-        .position(x: start + length / 2, y: dotY)
-        .mask(Rectangle().frame(width: length, height: 5).position(x: start + length / 2, y: dotY))
+        let beam = min(length, 100)
+        // 고정된 마스크 속에서만 한 번 통과하고, 처음과 끝은 완전히 마스크 밖입니다.
+        return LinearGradient(colors: [.clear, .white.opacity(0.40), .clear], startPoint: .leading, endPoint: .trailing)
+            .frame(width: beam, height: 5)
+            .keyframeAnimator(initialValue: CGFloat(-1), trigger: tick) { content, value in
+                content.offset(x: value * (length + beam) / 2)
+            } keyframes: { _ in
+                MoveKeyframe(CGFloat(-1))
+                LinearKeyframe(CGFloat(1), duration: 2)
+            }
+            .frame(width: length, height: 5)
+            .clipped()
+            .position(x: start + length / 2, y: dotY)
     }
 
     private func bubble(x: CGFloat, width: CGFloat) -> some View {
