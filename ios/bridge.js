@@ -186,7 +186,7 @@
     const moving = found.in_transit && next;
     const statusName = moving ? next : currentStation?.name || found.name;
     const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
-    const status = state.trackMode === 'GPS' && !moving ? `${found.name} 부근` : statusName + statusTail;
+    const status = statusName + statusTail;
     if (isRail() && typeof metroTransferLabels === 'function') {
       const marks = station => metroTransferLabels(station?.sid, state.routeObj.raw_no).map(({line,short}) => ({
         name: short, color: metroColor(line), ink: metroInk(metroColor(line))
