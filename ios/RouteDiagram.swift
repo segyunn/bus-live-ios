@@ -6,11 +6,15 @@ struct RouteDiagram: Codable, Hashable {
         var left, right, gap: Bool
         var count: String
         var passed: Bool
+        var alertKind: String? = nil
     }
     var nodes: [Node]
     var bubble, crowd, crowdColor: String
     var ratio, passed: Double
     var main, line: String
+    var waveEnabled: Bool? = nil
+    var waveStart: Double? = nil
+    var waveEnd: Double? = nil
     struct Transfer: Codable, Hashable { var name, color, ink: String }
     var displayTarget: String? = nil
     var statusName: String? = nil
@@ -141,11 +145,12 @@ struct LockActivityCard: View {
     var diagram: RouteDiagram
     var tick = 0
     var status, target: String
+    var allowWave = true
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
-            RouteCard(diagram: diagram, tick: tick)
+            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave)
             StatusRow(status: status, target: target, diagram: diagram)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -189,12 +194,13 @@ struct ExpandedIslandDetails: View {
     var endpoints, detail, status, target: String
     var diagram: RouteDiagram
     var tick = 0
+    var allowWave = true
 
     var body: some View {
         VStack(spacing: 0) {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
                 .padding(.horizontal, 14).padding(.bottom, 2)
-            RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
+            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true).padding(.horizontal, 16)
         }
     }
@@ -204,9 +210,11 @@ struct RouteCard: View {
     enum Density { case standard, island }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var luminanceReduced
     var diagram: RouteDiagram
     var tick = 0
     var density: Density = .standard
+    var allowWave = true
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
@@ -221,7 +229,9 @@ struct RouteCard: View {
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(line)
                     Rectangle().fill(passedLine).frame(width: geometry.size.width * diagram.passed)
-                    if !reduceMotion { wave(slot: slot, width: geometry.size.width) }
+                    if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
+                        wave(slot: slot, width: geometry.size.width)
+                    }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .mask(track(slot: slot, width: geometry.size.width))
@@ -283,23 +293,36 @@ struct RouteCard: View {
         return path
     }
 
-    // 실시간 현황은 새 값을 받을 때만 최대 2초 움직일 수 있어서, 갱신마다 빛이 한 번 지나가요.
-    private func wave(slot: CGFloat, width: CGFloat) -> some View {
-        let start = width * diagram.passed
-        let length = max(0, lineEnd(slot: slot, width: width) - start)
-        let beam = min(length, 100)
-        // 고정된 마스크 속에서만 한 번 통과하고, 처음과 끝은 완전히 마스크 밖입니다.
-        return LinearGradient(colors: [.clear, .white.opacity(0.40), .clear], startPoint: .leading, endPoint: .trailing)
-            .frame(width: beam, height: 5)
-            .keyframeAnimator(initialValue: CGFloat(-1), trigger: tick) { content, value in
-                content.offset(x: value * (length + beam) / 2)
-            } keyframes: { _ in
-                MoveKeyframe(CGFloat(-1))
-                LinearKeyframe(CGFloat(1), duration: 2)
+    // Live Activity는 데이터 변경 시에만 최대 2초 애니메이션을 허용합니다.
+    // 웹에서 읽은 차량 위치~해당 노선 끝 범위만 사용하고, 외부 트랙 마스크로 생략 구간을 제외합니다.
+    @ViewBuilder private func wave(slot: CGFloat, width: CGFloat) -> some View {
+        let endOfTrack = lineEnd(slot: slot, width: width)
+        let start = min(endOfTrack, max(0, width * CGFloat(diagram.waveStart ?? diagram.passed)))
+        let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
+        let length = end - start
+        let beam = min(240, width * 0.4)
+        if length > 0, beam > 0 {
+            // 갱신 ID가 바뀔 때 새 빛을 왼쪽 바깥에서 오른쪽 바깥까지 이동합니다.
+            // 끝 위치에서는 빛이 완전히 마스크 밖이므로 정지 상태에 원래 노선색만 남습니다.
+            ZStack {
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .white.opacity(0.18), location: 0.35),
+                    .init(color: .white.opacity(0.78), location: 0.5),
+                    .init(color: .white.opacity(0.18), location: 0.65),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .leading, endPoint: .trailing)
+                .frame(width: beam, height: 5)
+                .offset(x: (length + beam) / 2)
+                .id(tick)
+                .transition(.asymmetric(insertion: .offset(x: -(length + beam), y: 0), removal: .identity))
             }
             .frame(width: length, height: 5)
             .clipped()
+            .animation(.linear(duration: 2), value: tick)
             .position(x: start + length / 2, y: dotY)
+            .accessibilityHidden(true)
+        }
     }
 
     private func bubble(x: CGFloat, width: CGFloat) -> some View {
@@ -345,15 +368,18 @@ struct RouteCard: View {
             ZStack {
                 Circle().fill(Color(hex: fill))
                 Circle().strokeBorder(Color(hex: border), lineWidth: 2.5)
-                Text(node.mark).font(.app(9, .medium))
+                alarmIcon(node.dot, size: 9)
             }.frame(width: 19, height: 19)
         case "turn":
-            Text(node.mark.replacingOccurrences(of: "회차", with: "회차 ").trimmingCharacters(in: .whitespaces))
-                .font(.app(8, .heavy)).foregroundColor(Color(hex: "#0F172A"))
-                .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
-                .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
-                .fixedSize()
+            let kind = node.alertKind ?? (node.mark.contains("🚨") ? "alert" : node.mark.contains("🔔") ? "target" : "")
+            HStack(spacing: 2) {
+                Text("회차").font(.app(8, .heavy)).foregroundColor(Color(hex: "#0F172A"))
+                if !kind.isEmpty { alarmIcon(kind, size: 8) }
+            }
+            .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
+            .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
+            .fixedSize()
         case "end":
             ring(size: 16, width: 3.5, color: node.passed ? passedLine : muted, fill: node.passed ? passedFill : dotFill)
         case "passed":
@@ -361,6 +387,13 @@ struct RouteCard: View {
         default:
             ring(size: 13, width: 2.8, color: node.dot == "skipped-stop" ? faint : Color(hex: diagram.line))
         }
+    }
+
+    private func alarmIcon(_ kind: String, size: CGFloat) -> some View {
+        Image(systemName: kind == "alert" ? "siren" : "bell")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundColor(Color(hex: kind == "alert" ? "#B91C1C" : kind == "arrive" ? "#0369A1" : "#925000"))
+            .accessibilityLabel(kind == "alert" ? "접근 알림" : kind == "arrive" ? "도착 알림" : "알림 정류장")
     }
 
     private func ring(size: CGFloat, width: CGFloat, color: Color, fill: Color = dotFill) -> some View {

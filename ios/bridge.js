@@ -29,6 +29,7 @@
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
         dot: dot ? (kind || 'stop') : '',
         mark: dot ? dot.textContent.trim() : '',
+        alertKind: ['arrive', 'alert', 'target'].find(k => dot?.classList.contains('dot-' + k)) || null,
         chevron: chevron ? (between ? 'between' : 'dot') : '',
         left: !!node.querySelector('.st-line-left'),
         right: !!node.querySelector('.st-line-right'),
@@ -38,8 +39,13 @@
       };
     });
     const passedBar = track.querySelector('.subway-passed-bar');
+    const waveBar = track.querySelector('.subway-wave-bar');
+    const waveStart = percent(waveBar?.style.left);
+    const waveEnd = Math.min(1, waveStart + percent(waveBar?.style.width));
     return { nodes, bubble, crowd, crowdColor, ratio,
       passed: percent(passedBar?.style.width),
+      waveEnabled: !!waveBar && !state.locationStale && waveEnd > waveStart,
+      waveStart, waveEnd,
       main: state.theme.main, line: state.theme.line };
   }
 

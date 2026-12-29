@@ -7,7 +7,8 @@ import WidgetKit
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
-                             status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target)
+                             status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
+                             allowWave: !isStale(context))
             // 투명에 가까운 색을 주면 iOS 26부터 시스템 유리 효과가 보여요.
             .activityBackgroundTint(.black.opacity(0.5))
             .activitySystemActionForegroundColor(.white)
@@ -31,7 +32,7 @@ import WidgetKit
                 DynamicIslandExpandedRegion(.bottom) {
                     ExpandedIslandDetails(endpoints: context.attributes.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
-                                          diagram: context.state.diagram, tick: context.state.tick)
+                                          diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context))
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
