@@ -24,7 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.buspreview.live
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: 버스 알림
+        INFOPLIST_KEY_CFBundleDisplayName: LivBus
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 가까운 정류장과 현재 위치를 표시해요.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
