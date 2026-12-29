@@ -11,7 +11,12 @@ struct RouteDiagram: Codable, Hashable {
     var bubble, crowd, crowdColor: String
     var ratio, passed: Double
     var main, line: String
+    struct Transfer: Codable, Hashable { var name, color, ink: String }
     var displayTarget: String? = nil
+    var statusName: String? = nil
+    var statusTail: String? = nil
+    var statusTransfers: [Transfer]? = nil
+    var targetTransfers: [Transfer]? = nil
 }
 
 extension Color {
@@ -138,7 +143,7 @@ struct LockActivityCard: View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
             RouteCard(diagram: diagram, tick: tick)
-            StatusRow(status: status, target: target)
+            StatusRow(status: status, target: target, diagram: diagram)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -187,7 +192,7 @@ struct ExpandedIslandDetails: View {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
-            StatusRow(status: status, target: target, compact: true).padding(.horizontal, 16)
+            StatusRow(status: status, target: target, diagram: diagram, compact: true).padding(.horizontal, 16)
         }
     }
 }
@@ -376,16 +381,37 @@ struct RouteCard: View {
 // 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 가운데를 …으로 줄여요.
 struct StatusRow: View {
     var status, target: String
+    var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
+
+    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?) -> some View {
+        ForEach(Array((items ?? []).enumerated()), id: \.offset) { _, mark in
+            Text(mark.name)
+                .font(.app(compact ? 8 : 9, .bold))
+                .foregroundColor(Color(hex: mark.ink))
+                .padding(.horizontal, 2)
+                .frame(minWidth: compact ? 12 : 13, minHeight: compact ? 12 : 13)
+                .background(Color(hex: mark.color), in: Capsule())
+                .fixedSize()
+        }
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(status)
+            HStack(spacing: 2) {
+                Text(diagram.statusName ?? status)
+                badges(diagram.statusTransfers)
+                if let tail = diagram.statusTail { Text(tail) }
+            }
             Spacer(minLength: 0)
-            Text(target.isEmpty ? "" : target + "까지").multilineTextAlignment(.trailing)
+            HStack(spacing: 2) {
+                Text(target).multilineTextAlignment(.trailing)
+                badges(diagram.targetTransfers)
+                if !target.isEmpty { Text("까지") }
+            }
         }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
-        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(status.contains("(") || target.contains("(") ? 0.65 : 0.85)
+        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(diagram.statusTransfers != nil ? 0.65 : 0.85)
         .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
         .frame(minHeight: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
@@ -394,3 +420,4 @@ struct StatusRow: View {
             .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
     }
 }
+
