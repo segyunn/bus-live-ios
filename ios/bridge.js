@@ -8,7 +8,11 @@
     const track = document.querySelector('#live-subway .subway-track');
     if (!track) return null;
     let bubble = '', crowd = '', crowdColor = '', ratio = 0.5;
-    const nodes = [...track.querySelectorAll('.st-node')].map(node => {
+    const stationNodes = [...track.querySelectorAll('.st-node')];
+    // 중간 종착역 오른쪽의 회색 선 시작점은 애니메이션 여부와 무관하게 읽어요.
+    const terminalIndex = stationNodes.findIndex(node => node.querySelector('.st-line-right.line-passed'));
+    const terminalGrayStart = terminalIndex >= 0 ? (terminalIndex + 0.5) / stationNodes.length : null;
+    const nodes = stationNodes.map(node => {
       const label = node.querySelector('.st-name');
       const dot = node.querySelector('.st-dot');
       const chevron = node.querySelector('.pos-chevron-dot, .pos-chevron-between');
@@ -45,7 +49,7 @@
     return { nodes, bubble, crowd, crowdColor, ratio,
       passed: percent(passedBar?.style.width),
       waveEnabled: !!waveBar && !state.locationStale && waveEnd > waveStart,
-      waveStart, waveEnd,
+      waveStart, waveEnd, terminalGrayStart,
       main: state.theme.main, line: state.theme.line };
   }
 

@@ -15,6 +15,7 @@ struct RouteDiagram: Codable, Hashable {
     var waveEnabled: Bool? = nil
     var waveStart: Double? = nil
     var waveEnd: Double? = nil
+    var terminalGrayStart: Double? = nil
     struct Transfer: Codable, Hashable { var name, color, ink: String }
     var displayTarget: String? = nil
     var statusName: String? = nil
@@ -232,6 +233,13 @@ struct RouteCard: View {
                     if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
                         wave(slot: slot, width: geometry.size.width)
                     }
+                    // 중간 종착역 뒤는 지나온 구간과 같은 색. 원과 생략 구간은 기존 마스크를 사용해요.
+                    if let terminal = diagram.terminalGrayStart {
+                        let start = geometry.size.width * CGFloat(min(1, max(0, terminal)))
+                        Rectangle().fill(passedLine)
+                            .frame(width: max(0, geometry.size.width - start))
+                            .offset(x: start)
+                    }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .mask(track(slot: slot, width: geometry.size.width))
@@ -297,7 +305,8 @@ struct RouteCard: View {
     // Live Activity는 데이터 변경 시에만 최대 2초 애니메이션을 허용합니다.
     // 웹에서 읽은 차량 위치~해당 노선 끝 범위만 사용하고, 외부 트랙 마스크로 생략 구간을 제외합니다.
     @ViewBuilder private func wave(slot: CGFloat, width: CGFloat) -> some View {
-        let endOfTrack = lineEnd(slot: slot, width: width)
+        let endOfTrack = min(lineEnd(slot: slot, width: width),
+                             width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))))
         let start = min(endOfTrack, max(0, width * CGFloat(diagram.waveStart ?? diagram.passed)))
         let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
         let length = end - start
