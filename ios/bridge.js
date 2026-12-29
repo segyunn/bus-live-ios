@@ -73,6 +73,13 @@
   // 버전은 제목 바로 오른쪽에 두고 별도의 줄을 만들지 않아요.
   style.textContent += '.app-title-row h1:has(>.bus-app-version){display:flex;align-items:baseline;gap:8px;white-space:nowrap}'
     + '.bus-app-version{font-size:12px;font-weight:600;color:var(--text-muted);letter-spacing:normal;white-space:nowrap}';
+  // iOS 보조 조작부에만 유리 질감. 지도 위 컨트롤·주요 알림 카드의 가독성은 유지합니다.
+  style.textContent += 'html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn){'
+    + 'background:color-mix(in srgb,var(--bg,white) 78%,transparent)!important;'
+    + '-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);'
+    + 'box-shadow:inset 0 1px 0 rgba(255,255,255,.68),0 3px 13px rgba(15,23,42,.10);}'
+    + 'html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn):active{transform:scale(.97)}'
+    + '@media(prefers-reduced-transparency:reduce){html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn){-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--bg,white)!important;}}';
   // 두 번 눌러 확대되거나, 입력 칸을 누를 때 화면이 커지지 않게 해요.
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
   document.head.appendChild(style);

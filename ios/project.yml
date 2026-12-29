@@ -6,8 +6,8 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '53'
-    MARKETING_VERSION: '1.2.6'
+    CURRENT_PROJECT_VERSION: '54'
+    MARKETING_VERSION: '1.2.7'
 targets:
   BusLive:
     type: application
