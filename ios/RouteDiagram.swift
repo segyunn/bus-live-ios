@@ -284,7 +284,8 @@ struct RouteCard: View {
         let size = widest > width ? max(7, base * width / widest * 0.98) : base
         return VStack(spacing: 0) {
             ForEach(lines.indices, id: \.self) { i in
-                Text(lines[i]).lineLimit(1).truncationMode(.tail)
+                // 「…후문」처럼 끝 글자로 구별하는 정류장이 있어, 아랫줄은 가운데를 줄여요.
+                Text(lines[i]).lineLimit(1).truncationMode(i == lines.count - 1 ? .middle : .tail)
             }
         }
         .font(.app(size, strong ? .heavy : .medium))
@@ -456,7 +457,7 @@ private func dotRange(_ name: String) -> Range<String.Index>? {
     name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 글씨를 줄이고, 그래도 길면 이름 뒤를 줄여요.
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 글씨를 줄이고, 그래도 길면 이름 가운데를 줄여 끝(후문 등)은 남겨요.
 struct StatusRow: View {
     var status, target: String
     var diagram: RouteDiagram
@@ -483,30 +484,19 @@ struct StatusRow: View {
                 break
             }
         }
-        let short = shortName(name)
-        // 이름을 줄였으면 마지막 글자 받침에 맞춰 「으로/로」를 다시 골라요.
-        if short != name, tail.hasSuffix("로 이동 중"), let code = short.unicodeScalars.last?.value {
-            let batchim = (0xAC00...0xD7A3).contains(code) ? (code - 0xAC00) % 28 : 0
-            tail = batchim != 0 && batchim != 8 ? "으로 이동 중" : "로 이동 중"
-        }
-        return (short, tail)
-    }
-
-    private func shortName(_ name: String) -> String {
-        guard let dot = dotRange(name), name[..<dot.lowerBound].count >= 3 else { return name }
-        return String(name[..<dot.lowerBound])
+        return (name, tail)
     }
 
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                Text(parts.name).truncationMode(.tail)
+                Text(parts.name).truncationMode(.middle)
                 badges(diagram.statusTransfers)
                 if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
             }
             Spacer(minLength: 0)
             HStack(spacing: 2) {
-                Text(shortName(target)).multilineTextAlignment(.trailing).truncationMode(.tail)
+                Text(target).multilineTextAlignment(.trailing).truncationMode(.middle)
                 badges(diagram.targetTransfers)
                 if !target.isEmpty { Text("까지").fixedSize() }
             }
