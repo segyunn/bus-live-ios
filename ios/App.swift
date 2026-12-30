@@ -412,8 +412,14 @@ struct BusWeb: UIViewRepresentable {
                 if rail {
                     var text = "이번 역은 \(place(name))입니다."
                     if let doorSide, !doorSide.isEmpty { text += " 내리실 문은 \(doorSide)입니다." }
-                    if let fastExit, !fastExit.isEmpty { text += " 빠른 하차는 \(fastExit)입니다." }
-                    if let fastTransfer, !fastTransfer.isEmpty { text += " 빠른 환승은 \(fastTransfer)입니다." }
+                    if let fastExit, !fastExit.isEmpty {
+                        let location = fastExit.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
+                        text += " 빠른 하차는 \(location)입니다."
+                    }
+                    if let fastTransfer, !fastTransfer.isEmpty {
+                        let location = fastTransfer.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
+                        text += " 빠른 환승은 \(location)입니다."
+                    }
                     return text
                 }
                 return "\(arrivalPlace(name))에 곧 도착합니다."
