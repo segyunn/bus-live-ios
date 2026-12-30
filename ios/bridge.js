@@ -207,7 +207,7 @@
         endpoints = `${found.end}행`;
       }
     }
-    const moving = found.in_transit && next;
+    const moving = !!(found.in_transit && next);
     const statusName = moving ? next : currentStation?.name || found.name;
     const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
     const status = statusName + statusTail;
@@ -223,8 +223,12 @@
     }
     const checkedAt = found.fetched_at || 0;
     const eta = text('#live-main-info .remain-time');
-    // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
     const rail = isRail();
+    const targetName = targetStation?.name || '';
+    const subMarkup = rail && typeof stationSub === 'function' ? stationSub(targetName) : '';
+    const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
+    const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
+    // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
     send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
       sound: soundOn(),
@@ -234,7 +238,8 @@
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
-      target: state.stations.find(s => s.ord === state.targetOrd)?.name || '',
+      target: speechTarget,
+      moving,
       diagram: JSON.stringify(diagram) });
   }
 
