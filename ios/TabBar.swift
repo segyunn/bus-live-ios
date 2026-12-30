@@ -31,19 +31,44 @@ final class Nav: ObservableObject {
 struct GlassTabBar: UIViewRepresentable {
     static let tabs = [
         (name: "nav", title: "길찾기", icon: "location.north.circle.fill"),
-        (name: "board", title: "승차 알림", icon: "figure.wave"),
+        (name: "board", title: "승차 알림", icon: "board.custom"),
         (name: "route", title: "하차 알림", icon: "bus.fill"),
         (name: "metro", title: "지하철", icon: "tram.fill"),
         (name: "settings", title: "설정", icon: "gearshape.fill")
     ]
     @ObservedObject var nav: Nav
 
+    // 웹과 같은 열차+알림 종 모양을 템플릿 이미지로 그려 시스템 선택 색을 유지합니다.
+    private static func boardIcon() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 25, height: 25)).image { ctx in
+            let c = ctx.cgContext
+            c.setStrokeColor(UIColor.black.cgColor)
+            c.setFillColor(UIColor.black.cgColor)
+            c.setLineWidth(2.2)
+            c.setLineCap(.round)
+            c.addPath(UIBezierPath(roundedRect: CGRect(x: 4, y: 3, width: 13, height: 15), cornerRadius: 3).cgPath)
+            c.strokePath()
+            c.move(to: CGPoint(x: 4, y: 11)); c.addLine(to: CGPoint(x: 17, y: 11))
+            c.move(to: CGPoint(x: 10.5, y: 3)); c.addLine(to: CGPoint(x: 10.5, y: 11)); c.strokePath()
+            for x in [5.7, 11.7] { c.fillEllipse(in: CGRect(x: x, y: 17.7, width: 3.6, height: 3.6)) }
+            let bell = UIBezierPath()
+            bell.move(to: CGPoint(x: 19.5, y: 6.5))
+            bell.addQuadCurve(to: CGPoint(x: 22.5, y: 9.5), controlPoint: CGPoint(x: 22.5, y: 6.5))
+            bell.addLine(to: CGPoint(x: 22.5, y: 12)); bell.addLine(to: CGPoint(x: 23.5, y: 13.5))
+            bell.addLine(to: CGPoint(x: 15.5, y: 13.5)); bell.addLine(to: CGPoint(x: 16.5, y: 12))
+            bell.addLine(to: CGPoint(x: 16.5, y: 9.5))
+            bell.addQuadCurve(to: CGPoint(x: 19.5, y: 6.5), controlPoint: CGPoint(x: 16.5, y: 6.5))
+            bell.close(); bell.fill()
+            c.fillEllipse(in: CGRect(x: 18.3, y: 16.5, width: 2.4, height: 2))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(nav) }
 
     func makeUIView(context: Context) -> UITabBar {
         let bar = UITabBar()
         bar.items = Self.tabs.enumerated().map { index, tab in
-            let item = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.icon), tag: index)
+            let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : UIImage(systemName: tab.icon), tag: index)
             if let font = UIFont(name: "Pretendard-SemiBold", size: 10) {
                 item.setTitleTextAttributes([.font: font], for: .normal)
                 item.setTitleTextAttributes([.font: font], for: .selected)

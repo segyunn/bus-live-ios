@@ -3,7 +3,14 @@ import Foundation
 import SwiftUI
 import WidgetKit
 
-@main struct BusWidget: Widget {
+@main struct LivBusWidgets: WidgetBundle {
+    var body: some Widget {
+        BusWidget()
+        FavoriteArrivalWidget()
+    }
+}
+
+struct BusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
@@ -88,13 +95,7 @@ import WidgetKit
     // 내리는 문/빠른 하차·환승은 시간 왼쪽에 별도로 표시해요.
     private func detail(_ context: ActivityViewContext<Trip>) -> String {
         let state = context.state
-        if isStale(context) {
-            guard let at = state.checkedAt else { return "마지막 확인 정보" }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "ko_KR")
-            formatter.dateFormat = "HH:mm:ss"
-            return "마지막 확인 \(formatter.string(from: at))"
-        }
+        if isStale(context) { return "" }
         if state.left <= 1 { return "" }
         return state.eta.isEmpty ? "시간 정보 없음" : state.eta
     }

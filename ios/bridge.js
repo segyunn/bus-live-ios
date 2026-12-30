@@ -362,6 +362,10 @@
   const sendAudioOutput = () => send({ audioOutput: localStorage.getItem('bus_audio_output') === 'always' ? 'always' : 'bluetooth' });
   sendAudioOutput();
   document.addEventListener('bus-audio-output', sendAudioOutput);
+  const sendSleepAlert = () => send({ sleepAlert: localStorage.getItem('bus_sleep_alert') === 'on' });
+  window.__busSleepSupported = true;
+  sendSleepAlert();
+  document.addEventListener('bus-sleep-alert', sendSleepAlert);
   send({ audioRoute: true });
   // 설정 탭에서 고른 안내 목소리를 앱에 알려요.
   const sendVoice = () => send({ voicePick: localStorage.getItem('bus_voice') || 'yuna' });

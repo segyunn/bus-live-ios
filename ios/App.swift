@@ -151,6 +151,11 @@ struct BusWeb: UIViewRepresentable {
                 pushRoute()
                 return
             }
+            if let enabled = data["sleepAlert"] as? Bool {
+                sleepAlert = enabled
+                if !enabled { cancelSleepAlert() }
+                return
+            }
             if data["audioRoute"] != nil { pushRoute(); return }
             if let pick = data["voicePick"] as? String {
                 voicePick = pick
@@ -219,13 +224,14 @@ struct BusWeb: UIViewRepresentable {
                 send("\(boardedDisplayPlace) 도착", summary, id: "bus-0")
                 return
             }
-            if data["stop"] as? Bool == true { gpsTracking = false; skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
+            if data["stop"] as? Bool == true { cancelSleepAlert(); gpsTracking = false; skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
                   let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
             rail = data["rail"] as? Bool == true
             if key != id {
+                cancelSleepAlert()
                 cancelArrival()
                 departureAnnounced = false
                 // 백그라운드에서는 실시간 현황을 새로 만들 수 없어서, 같은 노선이면 그대로 이어 써요.
@@ -252,6 +258,8 @@ struct BusWeb: UIViewRepresentable {
             let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let moving = data["moving"] as? Bool ?? false
+            if sleepAlert && !boarding && !stale && left == 1 { scheduleSleepAlert(target, id: id) }
+            else { cancelSleepAlert() }
             let notify = (!moving || left == 0) && alerts.shouldNotify(left: left, steps: steps, stale: stale)
             let departureNotice = left == 1 && (steps.contains(1) || (boarding && !guidance.isEmpty)) && moving && !departureAnnounced && !stale
             if departureNotice { departureAnnounced = true }
@@ -408,6 +416,29 @@ struct BusWeb: UIViewRepresentable {
         func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
             completionHandler([.banner, .list, .sound])
+        }
+
+        private var sleepAlert = false
+        private var sleepAlertKey: String?
+        private func cancelSleepAlert() {
+            guard sleepAlertKey != nil else { return }
+            sleepAlertKey = nil
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["bus-sleep-reminder"])
+        }
+        private func scheduleSleepAlert(_ target: String, id: String) {
+            guard sleepAlertKey != id else { return }
+            sleepAlertKey = id
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            askNotification { [weak self] granted in
+                guard granted, let self, self.sleepAlertKey == id else { return }
+                let content = UNMutableNotificationContent()
+                content.title = "하차 준비"
+                content.body = target + "에서 내릴 준비를 하세요."
+                // 기존 블루투스/음성 재생 정책은 변경하지 않습니다.
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("silent.caf"))
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bus-sleep-reminder", content: content, trigger: trigger))
+            }
         }
 
         private var player: AVAudioPlayer?
