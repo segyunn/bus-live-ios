@@ -6,8 +6,8 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '62'
-    MARKETING_VERSION: '1.2.15'
+    CURRENT_PROJECT_VERSION: '63'
+    MARKETING_VERSION: '1.2.16'
 targets:
   BusLive:
     type: application
@@ -18,6 +18,8 @@ targets:
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleName: LivBus
+        CFBundleDisplayName: LivBus
         UIBackgroundModes: [location, audio]
         UIAppFonts: [Pretendard-SemiBold.otf]
     settings:
@@ -40,6 +42,8 @@ targets:
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleName: LivBus
+        CFBundleDisplayName: LivBus
         UIAppFonts: [Pretendard-Regular.otf, Pretendard-Medium.otf, Pretendard-SemiBold.otf, Pretendard-Bold.otf, Pretendard-ExtraBold.otf, Pretendard-Black.otf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
