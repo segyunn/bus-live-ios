@@ -21,9 +21,12 @@ import WidgetKit
                             Image(systemName: context.attributes.icon)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color(hex: context.state.diagram.line))
+                                .fixedSize()
                                 .accessibilityHidden(true)
                             RouteNumber(number: context.attributes.number, color: Color(hex: context.state.diagram.line),
-                                        size: IslandLayout.numberSize, unit: context.attributes.unit)
+                                        size: IslandLayout.routeSize(context.attributes.number, rail: context.attributes.rail == true),
+                                        unit: context.attributes.unit, fitScale: context.attributes.rail == true ? 0.35 : 0.6)
+                                .layoutPriority(context.attributes.rail == true ? 1 : 0)
                         }, edge: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
