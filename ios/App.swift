@@ -92,6 +92,11 @@ struct BusWeb: UIViewRepresentable {
         private var boardingArrived = false
         private var boardedPlace = ""
         private var boardedDisplayPlace = ""
+        private var boardedGuidance = ""
+        private var boardedNotificationBody = ""
+        private var skipAlightStart = false
+        private var skipBoardStart = false
+        private var boardingArrivalDelivered = false
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
@@ -147,9 +152,24 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             if data["voicePreview"] != nil { playAlert("천호역까지 한 개 역 남았습니다. 하차 준비를 하세요."); return }
+            if data["alarmStart"] as? Bool == true || data["guidanceUpdate"] as? Bool == true {
+                let boarding = data["boarding"] as? Bool == true
+                let started = data["alarmStart"] as? Bool == true
+                let skip = started && (boarding ? skipBoardStart : skipAlightStart)
+                if started { skipAlightStart = false; skipBoardStart = false }
+                if data["sound"] as? Bool ?? true {
+                    let prefix = started && !skip ? "\(boarding ? "승차" : "하차") 알림을 시작합니다." : ""
+                    var info = guidanceSpeech(data, includeStation: boarding)
+                    if skip && !boarding && !boardedGuidance.isEmpty { info = "" }
+                    let text = [prefix, info].filter { !$0.isEmpty }.joined(separator: " ")
+                    if !text.isEmpty { playAlert(text) }
+                }
+                return
+            }
             if data["arrived"] as? Bool == true {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
                 let body = data["body"] as? String ?? ""
+                if body.contains("승차 알림을 시작합니다.") { skipBoardStart = true }
                 if data["sound"] as? Bool ?? true { playAlert(body) }
                 send(data["notificationTitle"] as? String ?? data["title"] as? String ?? "정류장 도착",
                      data["notificationBody"] as? String ?? body, id: "bus-0")
@@ -185,12 +205,15 @@ struct BusWeb: UIViewRepresentable {
             if data["boarded"] as? Bool == true {
                 guard boardingArrived else { return }
                 cancelArrival()
-                let body = "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
+                skipAlightStart = true
+                let prefix = boardingArrivalDelivered ? "하차 알림을 시작합니다." : "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
+                let body = [prefix, boardedGuidance].filter { !$0.isEmpty }.joined(separator: " ")
                 if data["sound"] as? Bool ?? true { playAlert(body) }
-                send("\(boardedDisplayPlace) 도착", "하차알림 시작됨", id: "bus-0")
+                let summary = [boardedNotificationBody, "하차알림 시작됨"].filter { !$0.isEmpty }.joined(separator: " · ")
+                send("\(boardedDisplayPlace) 도착", summary, id: "bus-0")
                 return
             }
-            if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
+            if data["stop"] as? Bool == true { gpsTracking = false; skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
@@ -215,7 +238,8 @@ struct BusWeb: UIViewRepresentable {
             let target = data["target"] as? String ?? ""
             let boarding = data["boarding"] as? Bool == true
             let rawDoorSide = data["doorSide"] as? String
-            let doorSide = rail && !boarding && (rawDoorSide == "왼쪽" || rawDoorSide == "오른쪽") ? rawDoorSide : nil
+            let doorSide = rail && (rawDoorSide == "왼쪽" || rawDoorSide == "오른쪽") ? rawDoorSide : nil
+            let guidance = guidanceSpeech(data, includeStation: boarding)
             let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
             let timestamp = data["checkedAt"] as? Double ?? 0
             let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
@@ -223,7 +247,7 @@ struct BusWeb: UIViewRepresentable {
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let moving = data["moving"] as? Bool ?? false
             let notify = (!moving || left == 0) && alerts.shouldNotify(left: left, steps: steps, stale: stale)
-            let departureNotice = left == 1 && steps.contains(1) && moving && !departureAnnounced && !stale
+            let departureNotice = left == 1 && (steps.contains(1) || (boarding && !guidance.isEmpty)) && moving && !departureAnnounced && !stale
             if departureNotice { departureAnnounced = true }
             // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
             let continues = data["continues"] as? Bool == true
@@ -232,17 +256,23 @@ struct BusWeb: UIViewRepresentable {
                 let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
-                var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
-                                    doorSide: doorSide,
-                                    fastExit: data["fastExit"] as? String,
-                                    fastTransfer: data["fastTransfer"] as? String)
-                if !boarding, left == 0, let arrival = data["arrivalBody"] as? String, !arrival.isEmpty { body = arrival }
+                var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving)
+                if (departureNotice || (boarding && left == 0)), !guidance.isEmpty { body += " " + guidance }
+                if !boarding, left == 0, let arrival = data["arrivalBody"] as? String, !arrival.isEmpty {
+                    body = arrival
+                    if arrival.contains("승차 알림을 시작합니다.") { skipBoardStart = true }
+                }
                 if !boarding, departureNotice, let transfer = data["transferNotice"] as? String, !transfer.isEmpty {
                     body += " 이번 \(rail ? "역" : "정류장")에서 " + transfer
                 }
                 if boarding, left == 0 {
                     boardedPlace = arrivalPlace(target)
                     boardedDisplayPlace = diagram.displayTarget ?? target
+                    boardingArrivalDelivered = false
+                    boardedGuidance = guidance
+                    boardedNotificationBody = (data["notificationBody"] as? String ?? "")
+                        .replacingOccurrences(of: " · 승차알림 종료됨", with: "")
+                        .replacingOccurrences(of: "승차알림 종료됨", with: "")
                 }
                 let notificationTitle = data["notificationTitle"] as? String
                 let notificationBody = data["notificationBody"] as? String ?? body
@@ -250,6 +280,7 @@ struct BusWeb: UIViewRepresentable {
                     guard let self else { return }
                     if sound { self.playAlert(body) }
                     if left == 0 {
+                        if boardNext { self.boardingArrivalDelivered = true }
                         self.send(notificationTitle ?? route, notificationBody, id: "bus-0")
                     } else if left == 1, moving {
                         self.send(notificationTitle ?? "\(route) 도착 안내", notificationBody, id: "bus-departure")
@@ -414,25 +445,32 @@ struct BusWeb: UIViewRepresentable {
             rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
         }
 
-        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool,
-                              doorSide: String?, fastExit: String?, fastTransfer: String?) -> String {
+        // 빠른 환승을 우선하고, 승차 안내는 실제 하차할 역을 명시해요.
+        private func guidanceSpeech(_ data: [String: Any], includeStation: Bool) -> String {
+            guard data["rail"] as? Bool == true else { return "" }
+            var parts: [String] = []
+            if let side = data["doorSide"] as? String, side == "왼쪽" || side == "오른쪽" {
+                parts.append("내리실 문은 \(side)입니다.")
+            }
+            if let transfer = data["fastTransfer"] as? String, !transfer.isEmpty {
+                parts.append("빠른 환승은 \(transfer)입니다.")
+            } else if let exit = data["fastExit"] as? String, !exit.isEmpty {
+                parts.append("빠른 하차는 \(exit)입니다.")
+            }
+            if includeStation, !parts.isEmpty, let name = data["guidanceTarget"] as? String, !name.isEmpty {
+                parts.insert("내리실 역은 \(name.hasSuffix("역") ? name : name + "역")입니다.", at: 0)
+            }
+            return parts.joined(separator: " ")
+        }
+
+        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool) -> String {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
             let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
             if left == 1, moving {
                 if rail {
-                    var text = "이번 역은 \(place(name))입니다."
-                    // 승차할 열차의 접근 안내에는 하차·환승 위치를 포함하지 않아요.
-                    if boarding { return text }
-                    if let doorSide, !doorSide.isEmpty { text += " 내리실 문은 \(doorSide)입니다." }
-                    if let fastExit, !fastExit.isEmpty {
-                        text += " 빠른 하차는 \(fastExit)입니다."
-                    }
-                    if let fastTransfer, !fastTransfer.isEmpty {
-                        text += " 빠른 환승은 \(fastTransfer)입니다."
-                    }
-                    return text
+                    return "이번 역은 \(place(name))입니다."
                 }
                 return "\(arrivalPlace(name))에 곧 도착합니다."
             }

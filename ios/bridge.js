@@ -180,40 +180,78 @@
       displayTarget: sub ? `${name}(${sub})` : name };
   }
 
+  const fastLine = name => ({수인분당선:'수인분당', 분당선:'수인분당', 경의중앙선:'경의중앙', 경춘선:'경춘', 경강선:'경강',
+    우이신설선:'우이신설', 우이신설경전철:'우이신설', 용인경전철:'용인에버라인'}[String(name || '').replace(/\s/g,'')] || String(name || '').replace(/\s/g,''));
+  const positions = value => [...new Set((String(value || '').match(/\d+\s*-\s*\d+/g) || []).map(s => s.replace(/\s/g,'')))].join(', ');
+
   function targetDetails(rail, boarding, targetName, targetStation) {
+    const empty = { doorSide: '', fastExit: '', fastTransfer: '', guidanceTarget: '' };
+    if (!rail || !targetStation) return empty;
     const fastData = window.LIVBUS_METRO_FAST;
-    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
-    // 내리는 문은 목표역과 해당 진행 방향이 정확히 일치하는 자료가 있을 때만 전달.
-    const targetFrom = state.stations.find(s => s.ord === state.targetOrd - 1)?.name || '';
-    const side = rail && !boarding ? fastData?.doorSide?.(state.routeObj?.raw_no, targetName, targetFrom, targetToward) : '';
-    const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
-    const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
-    let fastTransfer = '';
-    if (rail && !boarding && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
-      const currentLeg = guideLeg();
-      const nextLeg = guide.legs[guide.i + 1];
-      if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
-        const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
-        const terminal = currentLeg.route.stops.at(-1)?.name || '';
-        fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
-      }
+    const activeGuide = typeof guide !== 'undefined' && guide?.shown && !guide.plain &&
+      guide.phase === (boarding ? 'wait' : 'ride');
+    const leg = activeGuide ? guideLeg() : null;
+    const matchesGuide = leg?.route?.id === state.routeObj?.id &&
+      leg.route.stops[boarding ? leg.a : leg.b]?.ord === targetStation.ord;
+    let exitStation = targetStation;
+    if (boarding) {
+      const preset = typeof plainNext === 'function' ? plainNext() : null;
+      const exitOrd = matchesGuide ? leg.route.stops[leg.b]?.ord : preset?.ord;
+      if (!Number.isFinite(exitOrd) || exitOrd <= targetStation.ord) return empty;
+      exitStation = state.stations.find(s => s.ord === exitOrd);
+      if (!exitStation) return empty;
     }
-    return { doorSide, fastExit: fastTransfer ? "" : fastExit, fastTransfer };
+    const name = exitStation.name;
+    const toward = state.stations.find(s => s.ord === exitStation.ord + 1)?.name || name;
+    const from = state.stations.find(s => s.ord === exitStation.ord - 1)?.name || '';
+    const line = fastLine(state.routeObj?.raw_no);
+    const side = fastData?.doorSide?.(state.routeObj?.raw_no, name, from, toward) || fastData?.doorSide?.(line, name, from, toward);
+    const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
+    const nextLeg = matchesGuide && !(guide.via && guide.i + 1 === guide.viaAfter) ? guide.legs[guide.i + 1] : null;
+    const railTransfer = nextLeg?.route?.city === 'METRO';
+    let fastTransfer = '', fastExit = '';
+    if (railTransfer) {
+      // 환승역에서는 빠른 하차 자료를 빠른 환승으로 잘못 안내하지 않아요.
+      const exact = typeof railTransferInfo === 'function' ? railTransferInfo(leg, nextLeg) : null;
+      const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
+      const terminal = leg.route.stops.at(-1)?.name || '';
+      fastTransfer = positions(exact?.door) || positions(fastData?.transfer?.(line, name, fastLine(nextLeg.route.raw_no), onward, terminal));
+    } else {
+      fastExit = positions(fastData?.alight?.(line, name, toward));
+    }
+    return { doorSide, fastExit, fastTransfer, guidanceTarget: name };
+  }
+
+  function guidanceParts({doorSide, fastExit, fastTransfer}) {
+    return [fastTransfer ? '빠른 환승 ' + fastTransfer : fastExit ? '빠른 하차 ' + fastExit : '',
+      doorSide ? '내리는 문 ' + doorSide : ''].filter(Boolean);
+  }
+
+  let lastAlarmKey = '', lastGuidanceKey = '';
+  function announceStart(rail, boarding, details) {
+    const alarmKey = JSON.stringify([state.routeObj?.id, state.alarmMode, state.targetOrd]);
+    const guidanceKey = JSON.stringify(details);
+    const started = lastAlarmKey !== alarmKey;
+    const changed = !started && lastGuidanceKey !== guidanceKey && guidanceParts(details).length > 0;
+    if (started || changed) {
+      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, sound: soundOn(), ...details });
+    }
+    lastAlarmKey = alarmKey;
+    lastGuidanceKey = guidanceKey;
   }
 
   // 알림 배너는 TTS 문장 대신 필요한 항목만 짧게 표시해요.
-  function notificationSummary({ target, number, rail, boarding, left, moving, doorSide, fastExit, fastTransfer, transferNotice }) {
+  function notificationSummary({ target, number, rail, boarding, left, moving, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
     const route = rail ? number : number + '번';
     const mode = boarding ? '승차알림' : '하차알림';
     const heading = left === 0 ? '도착' : left === 1 && moving ? '곧 도착' : `${left}개 전`;
     const title = `${target || route} ${heading}`;
     const parts = [];
     if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
+    const guidance = guidanceParts({doorSide, fastExit, fastTransfer});
+    if (boarding && guidance.length && guidanceTarget) parts.push('하차역 ' + guidanceTarget);
+    parts.push(...guidance);
     if (!boarding) {
-      if (doorSide && left !== 0) parts.push('내리는 문 ' + doorSide);
-      const position = value => value.replace(/\s*다시\s*/g, '-').replace(/\s*또는\s*/g, ', ');
-      if (fastExit) parts.push('빠른 하차 ' + position(fastExit));
-      if (fastTransfer) parts.push('빠른 환승 ' + position(fastTransfer));
       if (transferNotice) {
         const summary = transferNotice.trim()
           .replace(/(?:으로|로)?\s*환승하세요\./, '')
@@ -242,7 +280,14 @@
     if (tracking && !wasTracking) send({ haptic: 'success' });
     if (!tracking && wasTracking) send({ stop: true });
     wasTracking = tracking;
-    if (!tracking || !state.lastFound || state.lastFound.veh_no !== state.pickedVeh) return;
+    if (!tracking) { lastAlarmKey = lastGuidanceKey = ''; return; }
+    if (!state.routeObj || state.targetOrd == null) return;
+    const rail = isRail(), boarding = state.alarmMode === 'BOARD';
+    const targetStation = state.stations.find(s => s.ord === state.targetOrd);
+    const targetName = targetStation?.name || '';
+    const details = targetDetails(rail, boarding, targetName, targetStation);
+    if (targetStation) announceStart(rail, boarding, details);
+    if (!state.lastFound || state.lastFound.veh_no !== state.pickedVeh) return;
     const found = state.lastFound;
     const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
     const number = text('#live-header .route-no');
@@ -252,7 +297,6 @@
     // 웹 카드와 같은 상태 문장이에요. 「으로/로」는 웹의 withEuro 가 받침을 보고 정해요.
     const nextStation = state.stations.find(s => s.ord === found.ord + 1);
     const currentStation = state.stations.find(s => s.ord === found.ord);
-    const targetStation = state.stations.find(s => s.ord === state.targetOrd);
     const next = nextStation?.name;
     // 순환 열차에는 종점이 없으므로, 종점 칸에 알림을 설정한 역을 보여줘요.
     if (isRail() && state.routeObj?.raw_no === '2호선') {
@@ -278,12 +322,10 @@
     }
     const checkedAt = found.fetched_at || 0;
     const eta = text('#live-main-info .remain-time');
-    const rail = isRail();
-    const targetName = targetStation?.name || '';
     const { speechTarget, displayTarget } = stationNames(targetName, rail);
     if (rail) diagram.displayTarget = displayTarget;
-    const boarding = state.alarmMode === 'BOARD';
-    const { doorSide, fastExit, fastTransfer } = targetDetails(rail, boarding, targetName, targetStation);
+    const { doorSide, fastExit, fastTransfer, guidanceTarget } = details;
+    diagram.guidance = guidanceParts(details).join(' · ');
     let arrivalBody = '', transferNotice = '';
     if (!boarding && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
       const leg = guideLeg(), stop = guideTargetStop();
@@ -304,11 +346,12 @@
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
       ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving,
-        doorSide, fastExit, fastTransfer, transferNotice }),
+        doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }),
       moving,
       fastExit: fastTransfer ? "" : fastExit,
       fastTransfer,
       doorSide,
+      guidanceTarget,
       arrivalBody,
       transferNotice,
       diagram: JSON.stringify(diagram) });
