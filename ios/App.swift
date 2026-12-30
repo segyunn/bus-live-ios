@@ -209,8 +209,8 @@ struct BusWeb: UIViewRepresentable {
             let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
             let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
-            let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
             let moving = data["moving"] as? Bool ?? false
+            let notify = (!moving || left == 0) && alerts.shouldNotify(left: left, steps: steps, stale: stale)
             let departureNotice = left == 1 && steps.contains(1) && moving && !departureAnnounced && !stale
             if departureNotice { departureAnnounced = true }
             // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
