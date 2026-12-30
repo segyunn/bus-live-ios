@@ -74,13 +74,14 @@ struct RouteNumber: View {
     var color: Color
     var size: CGFloat
     var unit = "번" // 지하철은 「2호선」 뒤에 아무것도 붙이지 않아요.
+    var fitScale: CGFloat = 0.6
 
     var body: some View {
         let main = String(number.prefix { $0 != "(" })
         (Text(main).font(.app(size, .black)).foregroundColor(color)
             + Text(String(number.dropFirst(main.count))).font(.app(size * 0.55, .black)).foregroundColor(color)
             + Text(unit).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
-            .lineLimit(1).minimumScaleFactor(0.6)
+            .lineLimit(1).minimumScaleFactor(fitScale).allowsTightening(fitScale < 0.6)
     }
 }
 
@@ -163,6 +164,11 @@ struct LockActivityCard: View {
 
 enum IslandLayout {
     static let numberSize: CGFloat = 27
+    // 긴 지하철 이름은 펼친 아일랜드 왼쪽 칸의 아이콘 옆에 전부 들어가도록 먼저 줄여요.
+    static func routeSize(_ number: String, rail: Bool) -> CGFloat {
+        guard rail, number.count > 3 else { return numberSize }
+        return min(numberSize, 80 / CGFloat(number.count))
+    }
     static let countSize: CGFloat = 27
     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
     static let sideInset: CGFloat = 14

@@ -229,6 +229,8 @@
     const subMarkup = rail && typeof stationSub === 'function' ? stationSub(targetName) : '';
     const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
     const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
+    // 실시간 현황에는 부역명을 괄호로 쓰고, TTS는 쉼표를 유지해 잠시 쉬어요.
+    if (rail) diagram.displayTarget = subName ? `${targetName}(${subName})` : targetName;
     const fastData = window.LIVBUS_METRO_FAST;
     const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
     const boarding = state.alarmMode === 'BOARD';
