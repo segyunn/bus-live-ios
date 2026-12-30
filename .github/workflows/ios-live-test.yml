@@ -1,6 +1,14 @@
 name: iPhone Live Activity test
 on:
   workflow_dispatch:
+    inputs:
+      ipa_only:
+        description: IPA만 만들기
+        type: boolean
+        default: false
+      runner:
+        description: 빌드에 쓸 맥
+        default: macos-26-intel
   push:
     branches: [main]
     paths: ['ios/**', '.github/workflows/ios-live-test.yml']
@@ -8,16 +16,27 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode 26 선택
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: 선택한 시점과 실제 도착 시에만 한 번씩 알림
+        if: ${{ !inputs.ipa_only }}
         working-directory: ios
         run: |
           swiftc -parse-as-library TripAlerts.swift preview/CheckAlerts.swift -o /tmp/check-alerts
           /tmp/check-alerts
-      - run: brew install xcodegen
+      - name: Install prebuilt XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 60 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          cd "$RUNNER_TEMP"
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       # 아래 메뉴와 실시간 현황 글꼴(Pretendard, SIL OFL)은 빌드할 때 받아요.
       - working-directory: ios
         run: |
@@ -25,6 +44,7 @@ jobs:
             curl -fsSL -o "Pretendard-$w.otf" "https://raw.githubusercontent.com/orioncactus/pretendard/v1.3.9/packages/pretendard/dist/public/static/Pretendard-$w.otf"
           done
       - working-directory: ios
+        if: ${{ !inputs.ipa_only }}
         run: |
           swiftc -parse-as-library RouteDiagram.swift preview/Snapshot.swift -o /tmp/snapshot
           /tmp/snapshot preview preview
@@ -67,6 +87,7 @@ jobs:
           retention-days: 3
       # 가상 아이폰에서 실제로 실행해 화면을 찍어요.
       - working-directory: ios
+        if: ${{ !inputs.ipa_only }}
         run: |
           device=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone 17 ' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$device"
@@ -90,6 +111,7 @@ jobs:
           cat "$report"
           grep -qx OK "$report"
           shoot app-nav "window.__busTab('nav')"
+          shoot app-metro "window.__busTab('metro')"
           alarm="window.__busTab('route'); fetch('/api/bus?action=stations&cityCode=35030&routeId=ISB308000010').then(r => r.json()).then(d => { state.cityCode = '35030'; state.cityName = '익산시'; state.routeObj = { id: 'ISB308000010', raw_no: '1', route_type: '일반버스', name: '1번 시외.고속버스터미널 - 시외.고속버스터미널', _cityCode: '35030', _cityName: '익산시' }; state.stations = d.items; state.pickedVeh = 'GPS'; state.alarmMode = 'ALIGHT'; startLive(d.items[15].ord, true); setTimeout(toggleLiveMap, 4000); })"
           xcrun simctl location "$device" set 35.9483,126.9576
           shoot app-alarm "$alarm"
@@ -99,6 +121,7 @@ jobs:
           xcrun simctl ui "$device" appearance dark
           shoot app-stop-dark "window.__busTab('board'); setTimeout(() => pickBoardStopObject($stop), 3000)"
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.ipa_only }}
         with:
           name: diagram-preview
           path: ios/preview/*.png

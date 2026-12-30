@@ -6,27 +6,30 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '37'
-    MARKETING_VERSION: '1.0.38'
+    CURRENT_PROJECT_VERSION: '70'
+    MARKETING_VERSION: '1.5.2'
 targets:
   BusLive:
     type: application
     platform: iOS
-    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf]
+    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
     info:
       path: AppInfo.plist
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        UIBackgroundModes: [location]
+        CFBundleName: LivBus
+        CFBundleDisplayName: LivBus
+        UIBackgroundModes: [location, audio]
         UIAppFonts: [Pretendard-SemiBold.otf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.buspreview.live
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: 버스 알림
+        INFOPLIST_KEY_CFBundleDisplayName: LivBus
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 가까운 정류장과 현재 위치를 표시해요.
+        INFOPLIST_KEY_NSMotionUsageDescription: 지하철의 출발과 정차를 감지해 현재 역을 맞춰요.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     dependencies:
       - target: BusWidget
@@ -40,6 +43,8 @@ targets:
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleName: LivBus
+        CFBundleDisplayName: LivBus
         UIAppFonts: [Pretendard-Regular.otf, Pretendard-Medium.otf, Pretendard-SemiBold.otf, Pretendard-Bold.otf, Pretendard-ExtraBold.otf, Pretendard-Black.otf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

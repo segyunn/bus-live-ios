@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 
 struct RouteDiagram: Codable, Hashable {
     struct Node: Codable, Hashable {
@@ -6,16 +7,31 @@ struct RouteDiagram: Codable, Hashable {
         var left, right, gap: Bool
         var count: String
         var passed: Bool
+        var alertKind: String? = nil
     }
     var nodes: [Node]
     var bubble, crowd, crowdColor: String
     var ratio, passed: Double
     var main, line: String
+    var waveEnabled: Bool? = nil
+    var waveStart: Double? = nil
+    var waveEnd: Double? = nil
+    var terminalGrayStart: Double? = nil
+    struct Transfer: Codable, Hashable { var name, color, ink: String }
+    var displayTarget: String? = nil
+    var boarding: Bool? = nil
+    var statusName: String? = nil
+    var statusTail: String? = nil
+    var statusTransfers: [Transfer]? = nil
+    var targetTransfers: [Transfer]? = nil
 }
 
 extension Color {
     init(hex: String, shade: Double = 1) {
-        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x64748B
+        let raw = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        // CSS shorthand (#fff 등)을 RGB 6자리로 확장합니다.
+        let rgb = raw.count == 3 ? raw.map { String(repeating: String($0), count: 2) }.joined() : raw
+        let value = rgb.count == 6 ? (UInt32(rgb, radix: 16) ?? 0x64748B) : 0x64748B
         self.init(red: Double(value >> 16 & 255) / 255 * shade, green: Double(value >> 8 & 255) / 255 * shade, blue: Double(value & 255) / 255 * shade)
     }
 }
@@ -38,13 +54,14 @@ private let passedLine = Color(hex: "#475569")
 struct RouteHeader: View {
     var number, endpoints, highlight, rest, detail: String
     var numberColor: Color
+    var unit = "번"
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                RouteNumber(number: number, color: numberColor, size: 28)
+                RouteNumber(number: number, color: numberColor, size: 28, unit: unit)
                 Spacer(minLength: 0)
-                StopCount(highlight: highlight, rest: rest, size: 27)
+                StopCount(highlight: highlight, rest: rest, size: 28)
             }
             RouteInfoRow(endpoints: endpoints, detail: detail)
         }
@@ -56,12 +73,13 @@ struct RouteNumber: View {
     var number: String
     var color: Color
     var size: CGFloat
+    var unit = "번" // 지하철은 「2호선」 뒤에 아무것도 붙이지 않아요.
 
     var body: some View {
         let main = String(number.prefix { $0 != "(" })
         (Text(main).font(.app(size, .black)).foregroundColor(color)
             + Text(String(number.dropFirst(main.count))).font(.app(size * 0.55, .black)).foregroundColor(color)
-            + Text("번").font(.app(size * 0.72, .heavy)).foregroundColor(.white))
+            + Text(unit).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.6)
     }
 }
@@ -72,8 +90,11 @@ struct StopCount: View {
     var size: CGFloat
 
     var body: some View {
-        (Text(highlight).font(.app(size, .black)).foregroundColor(Color(hex: "#FF6B5E"))
-            + Text(rest).font(.app(size * 0.74, .heavy)).foregroundColor(.white))
+        // 빨간 「3개」는 같은 크기로 써요. 한글이 커 보여서 번호보다 조금 작게 하고, 「전」은 「번」 크기예요.
+        // 폭 없는 글자로 줄 높이를 맞춰 번호와 같은 밑줄에 놓여요.
+        (Text("\u{200B}").font(.app(size, .black))
+            + Text(highlight).font(.app(size * 0.9, .black)).foregroundColor(Color(hex: "#FF6B5E"))
+            + Text(rest).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.7)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
     }
@@ -84,10 +105,10 @@ struct RouteInfoRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var endpoints, detail: String
     var endpointsSize: CGFloat = 12
-    var detailSize: CGFloat = 15
+    var detailSize: CGFloat = 14
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             names.font(.app(endpointsSize, .semibold)).foregroundColor(.white.opacity(0.85))
             Spacer(minLength: 0)
             if !detail.isEmpty {
@@ -127,22 +148,24 @@ struct LockActivityCard: View {
     var diagram: RouteDiagram
     var tick = 0
     var status, target: String
+    var allowWave = true
+    var alternate = false
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
-            RouteCard(diagram: diagram, tick: tick)
-            StatusRow(status: status, target: target)
+            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave)
+            StatusRow(status: status, target: target, diagram: diagram, alternate: alternate)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 }
 
 enum IslandLayout {
-    static let numberSize: CGFloat = 29
-    static let countSize: CGFloat = 28
+    static let numberSize: CGFloat = 27
+    static let countSize: CGFloat = 27
     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
-    static let sideInset: CGFloat = 15
+    static let sideInset: CGFloat = 14
     static let topMargin: CGFloat = 10
     static let headlineHeight: CGFloat = 36
     // 큰 글씨와 기점·종점 줄 사이에 여백을 남겨 서로 겹치지 않게 해요.
@@ -159,10 +182,13 @@ struct CompactIslandLabel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var text: String
     var color: Color
+    var narrow = false // 한쪽에만 뜨는 작은 표시는 "곧 도착"이 들어가게 줄여요.
 
     var body: some View {
-        Text(text).font(.app(16, .semibold)).foregroundColor(color)
-            .lineLimit(1).minimumScaleFactor(0.7)
+        let small = narrow && text == "곧 도착"
+        Text(text).font(.app(small ? 12 : 16, .semibold)).foregroundColor(color)
+            .lineLimit(1).allowsTightening(true).minimumScaleFactor(small ? 0.45 : 0.7)
+            .layoutPriority(small ? 1 : 0)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
     }
 }
@@ -172,13 +198,15 @@ struct ExpandedIslandDetails: View {
     var endpoints, detail, status, target: String
     var diagram: RouteDiagram
     var tick = 0
+    var allowWave = true
+    var alternate = false
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 14.5)
-                .padding(.horizontal, 14)
-            RouteCard(diagram: diagram, tick: tick, density: .island).padding(.horizontal, 12)
-            StatusRow(status: status, target: target, compact: true).padding(.horizontal, 16)
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
+                .padding(.horizontal, 14).padding(.bottom, 2)
+            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
+            StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
         }
     }
 }
@@ -187,9 +215,11 @@ struct RouteCard: View {
     enum Density { case standard, island }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var luminanceReduced
     var diagram: RouteDiagram
     var tick = 0
     var density: Density = .standard
+    var allowWave = true
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
@@ -204,7 +234,16 @@ struct RouteCard: View {
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(line)
                     Rectangle().fill(passedLine).frame(width: geometry.size.width * diagram.passed)
-                    if !reduceMotion { wave(slot: slot, width: geometry.size.width) }
+                    if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
+                        wave(slot: slot, width: geometry.size.width)
+                    }
+                    // 중간 종착역 뒤는 지나온 구간과 같은 색. 원과 생략 구간은 기존 마스크를 사용해요.
+                    if let terminal = diagram.terminalGrayStart {
+                        let start = geometry.size.width * CGFloat(min(1, max(0, terminal)))
+                        Rectangle().fill(passedLine)
+                            .frame(width: max(0, geometry.size.width - start))
+                            .offset(x: start)
+                    }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .mask(track(slot: slot, width: geometry.size.width))
@@ -213,23 +252,21 @@ struct RouteCard: View {
                     let x = slot * (CGFloat(i) + 0.5)
                     if node.gap { gap(node.count).position(x: slot * CGFloat(i + 1), y: dotY) }
                     if !node.dot.isEmpty && node.chevron != "dot" { dot(node).position(x: x, y: dotY) }
-                    if !node.chevron.isEmpty {
-                        chevron.position(x: node.chevron == "between" ? x + slot * diagram.ratio : x, y: dotY)
-                    }
-                    Text(balanced(node.name))
-                        .font(.app(density == .island ? 9 : 9.5, node.style == "bold" || node.style == "alert" ? .heavy : .medium))
-                        .minimumScaleFactor(0.85)
+                    nameLabel(node, width: max(0, slot - 3))
                         .foregroundColor(node.style == "alert" ? Color(hex: "#FF6B5E") : node.style == "passed" || node.style == "skipped-stop" ? faint : .white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
                         .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
-                if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }), !diagram.bubble.isEmpty {
+                if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }) {
                     let between = diagram.nodes[index].chevron == "between"
                     let x = slot * (CGFloat(index) + 0.5 + (between ? diagram.ratio : 0))
-                    bubble(x: x, width: geometry.size.width)
+                    // 원과 주변 빛, 말풍선이 같은 속도로 함께 움직여요.
+                    chevron.geometryGroup().position(x: x, y: dotY)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: tick)
+                    if !diagram.bubble.isEmpty {
+                        bubble(x: x, width: geometry.size.width).geometryGroup()
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: tick)
+                    }
                 }
             }
         }
@@ -237,13 +274,46 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // "환승센 / 터"처럼 한두 글자만 넘어가지 않게, 7~12글자 이름은 반씩 나눠요.
-    private func balanced(_ name: String) -> String {
-        guard (7...12).contains(name.count) else { return name }
+    // 긴 이름은 전부 보이게 두 줄, 모자라면 세 줄로 나누고 글씨를 칸에 맞춰요(가장 작게 6.5).
+    private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
+        var lines = nameLines(node.name)
+        let strong = node.style == "bold" || node.style == "alert"
+        let base: CGFloat = density == .island ? 9 : 9.5
+        let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, base, nil)
+        func measure(_ line: String) -> CGFloat {
+            let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+            return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
+        }
+        func fitted() -> CGFloat {
+            let widest = lines.map(measure).max() ?? 0
+            return widest > width ? base * width / widest * 0.98 : base
+        }
+        if fitted() < 7.5, let i = lines.indices.max(by: { measure(lines[$0]) < measure(lines[$1]) }), lines[i].count >= 8 {
+            let letters = Array(lines[i]), half = (letters.count + 1) / 2
+            lines.replaceSubrange(i...i, with: [String(letters[..<half]), String(letters[half...])])
+        }
+        // 세 줄도 두 줄 자리(22pt) 안에 들어가게 해서 칸 높이와 아래 줄은 그대로예요.
+        let size = min(lines.count > 2 ? 6.8 : base, max(6.5, fitted()))
+        return VStack(spacing: lines.count > 2 ? -1 : 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                // 그래도 넘치는 아주 긴 이름은 「후문」 같은 끝 글자를 남겨요.
+                Text(lines[i]).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .font(.app(size, strong ? .heavy : .medium))
+    }
+
+    // (통과) 표시와 점으로 이은 이름은 그 자리에서, 긴 이름은 반씩 나눠요.
+    private func nameLines(_ name: String) -> [String] {
+        for note in ["(미정차)", "(통과)"] where name.hasSuffix(" " + note) {
+            return [String(name.dropLast(note.count + 1)), note]
+        }
+        if let dot = dotRange(name) {
+            return [String(name[..<dot.lowerBound]), String(name[dot.upperBound...])]
+        }
+        guard name.count >= 7 else { return [name] }
         let letters = Array(name), half = (letters.count + 1) / 2
-        let dot = letters.firstIndex(of: ".").map { $0 + 1 }
-        let cut = dot.flatMap { abs($0 - half) <= 1 ? $0 : nil } ?? half
-        return String(letters[..<cut]) + "\n" + String(letters[cut...])
+        return [String(letters[..<half]), String(letters[half...])]
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
@@ -263,20 +333,37 @@ struct RouteCard: View {
         return path
     }
 
-    // 실시간 현황은 새 값을 받을 때만 최대 2초 움직일 수 있어서, 갱신마다 빛이 한 번 지나가요.
-    private func wave(slot: CGFloat, width: CGFloat) -> some View {
-        let start = width * diagram.passed
-        let length = max(0, lineEnd(slot: slot, width: width) - start)
-        // 움직이는 동안 빛이 지나온 구간이나 종점 너머로 새지 않게, 고정된 칸으로 한 번 더 가려요.
-        return ZStack {
-            LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+    // Live Activity는 데이터 변경 시에만 최대 2초 애니메이션을 허용합니다.
+    // 웹에서 읽은 차량 위치~해당 노선 끝 범위만 사용하고, 외부 트랙 마스크로 생략 구간을 제외합니다.
+    @ViewBuilder private func wave(slot: CGFloat, width: CGFloat) -> some View {
+        let endOfTrack = min(lineEnd(slot: slot, width: width),
+                             width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))))
+        let start = min(endOfTrack, max(0, width * CGFloat(diagram.waveStart ?? diagram.passed)))
+        let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
+        let length = end - start
+        let beam = min(240, width * 0.4)
+        if length > 0, beam > 0 {
+            // 갱신 ID가 바뀔 때 새 빛을 왼쪽 바깥에서 오른쪽 바깥까지 이동합니다.
+            // 끝 위치에서는 빛이 완전히 마스크 밖이므로 정지 상태에 원래 노선색만 남습니다.
+            ZStack {
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .white.opacity(0.18), location: 0.35),
+                    .init(color: .white.opacity(0.78), location: 0.5),
+                    .init(color: .white.opacity(0.18), location: 0.65),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .leading, endPoint: .trailing)
+                .frame(width: beam, height: 5)
+                .offset(x: (length + beam) / 2)
                 .id(tick)
-                .transition(.push(from: .leading))
+                .transition(.asymmetric(insertion: .offset(x: -(length + beam), y: 0), removal: .identity))
+            }
+            .frame(width: length, height: 5)
+            .clipped()
+            .animation(.linear(duration: 2), value: tick)
+            .position(x: start + length / 2, y: dotY)
+            .accessibilityHidden(true)
         }
-        .frame(width: length, height: 5)
-        .animation(.linear(duration: 2), value: tick)
-        .position(x: start + length / 2, y: dotY)
-        .mask(Rectangle().frame(width: length, height: 5).position(x: start + length / 2, y: dotY))
     }
 
     private func bubble(x: CGFloat, width: CGFloat) -> some View {
@@ -308,7 +395,6 @@ struct RouteCard: View {
             // 갱신될 때마다 밝아졌다 어두워지기를 번갈아 해요.
             Circle().fill(Color(hex: diagram.line).opacity(tick % 2 == 0 ? 0.65 : 0.12))
                 .frame(width: halo, height: halo)
-                .animation(.easeInOut(duration: 2), value: tick)
             Circle().fill(.white).frame(width: rim, height: rim).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             Circle().fill(Color(hex: diagram.main)).frame(width: core, height: core)
             Text("›").font(.app(14, .black)).foregroundColor(.white).offset(y: -1)
@@ -323,22 +409,39 @@ struct RouteCard: View {
             ZStack {
                 Circle().fill(Color(hex: fill))
                 Circle().strokeBorder(Color(hex: border), lineWidth: 2.5)
-                Text(node.mark).font(.app(9, .medium))
+                alarmIcon(node.dot, size: 9)
             }.frame(width: 19, height: 19)
         case "turn":
-            Text(node.mark.replacingOccurrences(of: "회차", with: "회차 ").trimmingCharacters(in: .whitespaces))
-                .font(.app(8, .heavy)).foregroundColor(Color(hex: "#0F172A"))
-                .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
-                .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
-                .fixedSize()
+            let kind = node.alertKind ?? (node.mark.contains("🚨") ? "alert" : node.mark.contains("🔔") ? "target" : "")
+            HStack(spacing: 2) {
+                Text("회차").font(.app(8, .heavy)).foregroundColor(Color(hex: "#0F172A"))
+                if !kind.isEmpty { alarmIcon(kind, size: 8) }
+            }
+            .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
+            .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
+            .fixedSize()
+        case "skipped-stop":
+            ring(size: 12, width: 1.6, color: faint)
+                .overlay {
+                    Capsule().fill(faint)
+                        .frame(width: 7.5, height: 1.5)
+                        .rotationEffect(.degrees(-45))
+                }
         case "end":
-            ring(size: 16, width: 3.5, color: node.passed ? passedLine : muted, fill: node.passed ? passedFill : dotFill)
+            ring(size: 16, width: 3.5, color: node.passed ? passedLine : Color(hex: diagram.line), fill: node.passed ? passedFill : dotFill)
         case "passed":
             ring(size: 12, width: 2.5, color: passedLine, fill: passedFill)
         default:
-            ring(size: 13, width: 2.8, color: node.dot == "skipped-stop" ? faint : Color(hex: diagram.line))
+            ring(size: 13, width: 2.8, color: Color(hex: diagram.line))
         }
+    }
+
+    private func alarmIcon(_ kind: String, size: CGFloat) -> some View {
+        Image(systemName: kind == "alert" ? "siren" : "bell")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundColor(Color(hex: kind == "alert" ? "#B91C1C" : kind == "arrive" ? "#0369A1" : "#925000"))
+            .accessibilityLabel(kind == "alert" ? "접근 알림" : kind == "arrive" ? "도착 알림" : "알림 정류장")
     }
 
     private func ring(size: CGFloat, width: CGFloat, color: Color, fill: Color = dotFill) -> some View {
@@ -362,20 +465,84 @@ struct RouteCard: View {
     }
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 가운데를 …으로 줄여요.
+private func dotRange(_ name: String) -> Range<String.Index>? {
+    name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
+}
+
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 둘을 번갈아 보여줘요.
 struct StatusRow: View {
     var status, target: String
+    var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
+    var alternate = false
+
+    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?) -> some View {
+        let side: CGFloat = compact ? 12 : 13
+        ForEach(Array((items ?? []).enumerated()), id: \.offset) { _, mark in
+            Text(mark.name)
+                .font(.app(compact ? 8 : 9, .bold))
+                .foregroundColor(Color(hex: mark.ink))
+                .padding(.horizontal, 2)
+                .frame(minWidth: side, minHeight: side)
+                .background(Color(hex: mark.color), in: Capsule())
+                .fixedSize()
+        }
+    }
+
+    private var parts: (name: String, tail: String) {
+        var name = diagram.statusName ?? status, tail = diagram.statusTail ?? ""
+        if diagram.statusName == nil {
+            for end in ["으로 이동 중", "로 이동 중", "에 정차 중", "에서 출발 전"] where status.hasSuffix(end) {
+                name = String(status.dropLast(end.count))
+                tail = end
+                break
+            }
+        }
+        return (name, tail)
+    }
+
+    private var oneLine: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                Text(parts.name)
+                badges(diagram.statusTransfers)
+                if !parts.tail.isEmpty { Text(parts.tail) }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                Text(target)
+                badges(diagram.targetTransfers)
+                if !target.isEmpty { Text(action).padding(.leading, 2) }
+            }
+        }
+    }
+
+    // 긴 이름이 있으면 지금 상태와 목표를 3초마다 번갈아 한 줄 전체에 보여줘요.
+    private var oneAtATime: some View {
+        HStack(spacing: 2) {
+            if alternate && !target.isEmpty {
+                Text(target).truncationMode(.middle).minimumScaleFactor(0.7)
+                badges(diagram.targetTransfers)
+                Text(action).padding(.leading, 2).fixedSize()
+            } else {
+                Text(parts.name).truncationMode(.middle).minimumScaleFactor(0.7)
+                badges(diagram.statusTransfers)
+                if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var action: String { diagram.boarding == true ? "승차" : "하차" }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(status)
-            Spacer(minLength: 0)
-            Text(target.isEmpty ? "" : target + "까지").multilineTextAlignment(.trailing)
+        ViewThatFits(in: .horizontal) {
+            oneLine
+            oneAtATime
         }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
-        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
-        .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
+        .lineLimit(1)
+        .padding(.horizontal, 8)
         .frame(minHeight: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
         .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -383,3 +550,4 @@ struct StatusRow: View {
             .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
     }
 }
+

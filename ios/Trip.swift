@@ -15,4 +15,6 @@ struct Trip: ActivityAttributes {
     }
     var number: String
     var endpoints: String
+    var rail: Bool? = nil // 지하철이면 true
+    static func freshSeconds(_ rail: Bool) -> TimeInterval { rail ? 60 : 25 }
 }

@@ -1,5 +1,7 @@
 import ActivityKit
+import AVFoundation
 import CoreLocation
+import CoreMotion
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -15,11 +17,13 @@ struct Root: View {
         ZStack(alignment: .bottom) {
             BusWeb(nav: nav).ignoresSafeArea(edges: .bottom)
             if !nav.covered {
-                GlassTabBar(nav: nav).frame(height: 70).ignoresSafeArea(edges: .bottom)
-                    .offset(y: 14)
+                GlassTabBar(nav: nav)
+                    .frame(height: 70)
+                    .padding(.bottom, 14)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .overlay(alignment: .topLeading) {
             if nav.canGoBack {
                 GlassCircleButton(icon: "chevron.left", label: "이전 화면") { nav.back() }
@@ -47,6 +51,8 @@ struct BusWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "busLive")
+        // 화면이 안 보일 때도 웹 화면이 버스·열차 정보를 계속 받게 해요.
+        config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.addUserScript(WKUserScript(source: Bundle.main.url(forResource: "bridge", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // 어느 설치 파일이 깔렸는지 화면에서 바로 보이게 버전을 넘겨요.
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -73,18 +79,23 @@ struct BusWeb: UIViewRepresentable {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "busLive")
     }
 
-    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         weak var web: WKWebView?
         private let location = CLLocationManager()
+        private let motion = CMMotionManager()
+        private var motionSamples: [(x: Double, y: Double, size: Double)] = []
         private var tick = 0
         private var activity: Activity<Trip>? = Activity<Trip>.activities.first
         private var key: String?
         private var updated = Date.distantPast
         private var alerts = TripAlerts()
+        private var boardingArrived = false
+        private var boardedPlace = ""
+        private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
-        private var trackingLocation = false
         private var gpsTracking = false
+        private var rail = false
 
         private let nav: Nav
 
@@ -92,21 +103,29 @@ struct BusWeb: UIViewRepresentable {
             self.nav = nav
             super.init()
             location.delegate = self
+            speech.delegate = self
             UNUserNotificationCenter.current().delegate = self
+            for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged), name: name, object: nil)
+            }
             location.desiredAccuracy = kCLLocationAccuracyBest
             location.pausesLocationUpdatesAutomatically = false
             location.allowsBackgroundLocationUpdates = true
             location.showsBackgroundLocationIndicator = true
+            // 앱이 켜져 있는 동안에는 늘 위치를 받아요. 백그라운드에서는 새로 시작할 수 없어서 멈추지 않아요.
+            startLocation()
         }
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
             guard gpsTracking || UIApplication.shared.applicationState == .background,
-                  let fix = locations.last, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 150 else { return }
+                  let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
             let here = fix.coordinate
             web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
         }
 
         func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { startLocation() }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == BusWeb.host,
@@ -118,6 +137,20 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             #endif
+            if data["audioRoute"] != nil { pushRoute(); return }
+            if let pick = data["voicePick"] as? String {
+                voicePick = pick
+                pushVoices()
+                return
+            }
+            if data["voicePreview"] != nil { playAlert("천호역까지 한 개 역 남았습니다. 하차 준비를 하세요."); return }
+            if data["arrived"] as? Bool == true {
+                guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
+                let body = data["body"] as? String ?? ""
+                if data["sound"] as? Bool ?? true { playAlert(body) }
+                send(data["title"] as? String ?? "정류장 도착", body, id: "bus-0")
+                return
+            }
             if let tab = data["nav"] as? String {
                 nav.tab = tab
                 nav.covered = data["covered"] as? Bool ?? false
@@ -130,18 +163,40 @@ struct BusWeb: UIViewRepresentable {
                 else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                 return
             }
-            if let enabled = data["gpsTracking"] as? Bool {
-                gpsTracking = enabled
-                if enabled { startLocation() }
+            if let enabled = data["motion"] as? Bool {
+                setMotion(enabled)
                 return
             }
-            if data["stop"] as? Bool == true { gpsTracking = false; end(); key = nil; return }
+            if let enabled = data["gpsTracking"] as? Bool {
+                gpsTracking = enabled
+                return
+            }
+            // 승차역에 도착한 뒤 길 안내가 하차 알림으로 넘어갔어요.
+            if data["boarded"] as? Bool == true {
+                guard boardingArrived else { return }
+                cancelArrival()
+                let body = "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
+                if data["sound"] as? Bool ?? true { playAlert(body) }
+                send("하차 알림 시작", body, id: "bus-0")
+                return
+            }
+            if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
                   let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
+            rail = data["rail"] as? Bool == true
             if key != id {
-                end()
+                cancelArrival()
+                departureAnnounced = false
+                // 백그라운드에서는 실시간 현황을 새로 만들 수 없어서, 같은 노선이면 그대로 이어 써요.
+                if key != nil, activity?.attributes.number == number, (activity?.attributes.rail == true) == rail {
+                    islandRotation?.cancel()
+                    islandRotation = nil
+                    lastContent = nil
+                } else {
+                    endActivities()
+                }
                 key = id
                 updated = .distantPast
                 alerts = TripAlerts()
@@ -152,32 +207,56 @@ struct BusWeb: UIViewRepresentable {
             let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
             let timestamp = data["checkedAt"] as? Double ?? 0
             let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
-            let expires = checkedAt.addingTimeInterval(25)
+            let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
-            let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
-            if notify {
-                if left == 0 {
-                    send("\(number)번", boarding ? "\(target)에 버스가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+            let moving = data["moving"] as? Bool ?? false
+            let notify = (!moving || left == 0) && alerts.shouldNotify(left: left, steps: steps, stale: stale)
+            let departureNotice = left == 1 && steps.contains(1) && moving && !departureAnnounced && !stale
+            if departureNotice { departureAnnounced = true }
+            // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
+            let continues = data["continues"] as? Bool == true
+            let boardNext = boarding && continues
+            if notify || departureNotice {
+                let sound = data["sound"] as? Bool ?? true
+                let route = rail ? number : "\(number)번"
+                let vehicle = rail ? "열차" : "버스"
+                let body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
+                                    doorSide: data["doorSide"] as? String,
+                                    fastExit: data["fastExit"] as? String,
+                                    fastTransfer: data["fastTransfer"] as? String)
+                if boarding, left == 0 { boardedPlace = arrivalPlace(target) }
+                let announce: () -> Void = { [weak self] in
+                    guard let self else { return }
+                    if sound { self.playAlert(body) }
+                    if left == 0 {
+                        self.send(route, body, id: "bus-0")
+                    } else if left == 1, moving {
+                        self.send("\(route) 도착 안내", body, id: "bus-departure")
+                    } else {
+                        self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
+                                  body, id: "bus-\(left)")
+                    }
+                }
+                if left == 0, boardNext {
+                    // 바로 하차 알림으로 넘어가면 「하차 알림 시작」 안내만 들려줘요.
+                    boardingArrived = true
+                    let work = DispatchWorkItem(block: announce)
+                    pendingArrival = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
                 } else {
-                    send("\(number)번 " + (boarding ? "승차할 버스 접근중" : "하차 준비") + " · \(left)개 전",
-                         "\(target)까지 \(left)정거장 남았습니다.", id: "bus-\(left)")
+                    announce()
                 }
             }
-            if left > 0, !alerts.arrived { startLocation() }
             // 실시간 현황만 껐으면 알림과 위치 갱신은 그대로 둬요.
             let live = data["live"] as? Bool ?? true
             if !live, activity != nil { endActivities() }
             var next = Trip.ContentState(left: left, eta: data["eta"] as? String ?? "", status: data["status"] as? String ?? "",
                                          target: target, diagram: diagram, tick: tick, checkedAt: checkedAt, stale: stale)
             next.alternate = lastContent?.alternate ?? false
-            if left == 0 {
+            if left == 0, !boardNext {
                 islandRotation?.cancel()
                 islandRotation = nil
                 guard notify else { return }
-                // 도착 알림이 나갈 시간을 주고 위치 사용을 멈춰요.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                    if self.alerts.arrived || self.key == nil { self.stopLocation() }
-                }
                 if let activity {
                     self.activity = nil
                     Task { await activity.end(.init(state: next, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15))) }
@@ -185,7 +264,7 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
-            guard live, !alerts.arrived, next != lastContent,
+            guard live, !alerts.arrived || boardNext, next != lastContent,
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
                     || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
@@ -193,7 +272,7 @@ struct BusWeb: UIViewRepresentable {
             moving.tick = tick
             let content = ActivityContent(state: moving, staleDate: stale ? Date() : expires)
             if let activity { Task { await activity.update(content) } }
-            else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints), content: content, pushType: nil) }
+            else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints, rail: rail), content: content, pushType: nil) }
             if activity != nil {
                 lastContent = moving
                 startIslandRotation()
@@ -260,7 +339,8 @@ struct BusWeb: UIViewRepresentable {
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
-                content.sound = .default
+                // 휴대폰 스피커로는 소리를 내지 않고 진동만 울려요. 소리는 블루투스로 playAlert 가 내요.
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("silent.caf"))
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
             }
         }
@@ -271,19 +351,230 @@ struct BusWeb: UIViewRepresentable {
             completionHandler([.banner, .list, .sound])
         }
 
-        private func end() {
-            stopLocation()
-            endActivities()
+        private var player: AVAudioPlayer?
+        private let speech = AVSpeechSynthesizer()
+        private var pendingSpeech: String?
+        private var activeUtterance: AVSpeechUtterance?
+        private var departureAnnounced = false
+        private var voicePick = "yuna"
+
+        private var bluetooth: Bool {
+            AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+                [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP].contains($0.portType)
+            }
         }
 
-        private func stopLocation() {
-            location.stopUpdatingLocation()
-            trackingLocation = false
+        private func pushRoute() {
+            web?.evaluateJavaScript("window.__busBluetooth = \(bluetooth); window.paintAlertSound && paintAlertSound()")
+        }
+
+        @objc func audioRouteChanged() {
+            DispatchQueue.main.async {
+                // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
+                if !self.bluetooth, self.player != nil || self.speech.isSpeaking { self.stopSound() }
+                self.pushRoute()
+                self.pushVoices()
+            }
+        }
+
+        // 안내 문장. 푸시 알림 글과 음성이 같아요.
+        private func place(_ name: String) -> String {
+            if rail {
+                if name.hasSuffix("역") { return name }
+                return name.contains(", ") ? name + " 역" : name + "역"
+            }
+            return name
+        }
+
+        private func arrivalPlace(_ name: String) -> String {
+            rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
+        }
+
+        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool,
+                              doorSide: String?, fastExit: String?, fastTransfer: String?) -> String {
+            if left == 0 {
+                return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
+            }
+            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
+            if left == 1, moving {
+                if rail {
+                    var text = "이번 역은 \(place(name))입니다."
+                    if let doorSide, !doorSide.isEmpty { text += " 내리실 문은 \(doorSide)입니다." }
+                    if let fastExit, !fastExit.isEmpty {
+                        let location = fastExit.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
+                        text += " 빠른 하차는 \(location)입니다."
+                    }
+                    if let fastTransfer, !fastTransfer.isEmpty {
+                        let location = fastTransfer.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
+                        text += " 빠른 환승은 \(location)입니다."
+                    }
+                    return text
+                }
+                return "\(arrivalPlace(name))에 곧 도착합니다."
+            }
+            if rail {
+                return "\(place(name))까지 \(count) 개 전입니다."
+            }
+            let busPlace = name.hasSuffix("정류장") ? name : name + " 정류장"
+            return "\(busPlace)까지 \(count) 개 전입니다."
+        }
+
+        private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {
+            AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == "ko-KR" && ($0.name.contains(english) || $0.name.contains(korean) || $0.identifier.contains(english))
+            }
+        }
+
+        // 시리 음성은 iOS 가 앱에 내주지 않을 수 있어요. 목록에 없으면 알려진 식별자도 찾아봐요.
+        private func siriVoice() -> AVSpeechSynthesisVoice? {
+            let listed = AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == "ko-KR" && $0.identifier.lowercased().contains("siri")
+            }
+            return listed.first { $0.name.contains("2") }
+                ?? listed.first
+                ?? ["com.apple.ttsbundle.siri_female_ko-KR_compact", "com.apple.ttsbundle.siri_male_ko-KR_compact"]
+                    .compactMap { AVSpeechSynthesisVoice(identifier: $0) }.first
+        }
+
+        // 설정 탭에서 고른 목소리. 유나는 프리미엄, 소라는 고품질을 먼저 찾고 없으면 다음 품질로 넘어가요.
+        private func koreanVoice() -> AVSpeechSynthesisVoice? {
+            let yuna = voices("Yuna", "유나")
+            let fallback = yuna.first { $0.quality == .premium }
+                ?? yuna.first { $0.quality == .enhanced }
+                ?? yuna.first
+                ?? AVSpeechSynthesisVoice(language: "ko-KR")
+            if voicePick == "siri" { return siriVoice() ?? fallback }
+            guard voicePick == "sora" else { return fallback }
+            let sora = voices("Sora", "소라")
+            return sora.first { $0.quality == .enhanced }
+                ?? sora.first { $0.quality == .premium }
+                ?? sora.first
+                ?? fallback
+        }
+
+        private func pushVoices() {
+            let yuna = voices("Yuna", "유나").contains { $0.quality == .premium }
+            let sora = voices("Sora", "소라").contains { $0.quality != .default }
+            web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora), siri: \(siriVoice() != nil)}; window.renderSettings && renderSettings()")
+        }
+
+        // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
+        private func playAlert(_ text: String) {
+            guard bluetooth else { return }
+            // 앞 안내는 바로 멈추고 새 안내를 해요.
+            player?.stop()
+            player = nil
+            pendingSpeech = nil
+            activeUtterance = nil
+            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, options: [.duckOthers])
+                try session.setActive(true)
+            } catch { releaseAudio(); return }
+            pendingSpeech = text
+            if let url = Bundle.main.url(forResource: "ding", withExtension: "m4a"),
+               let ding = try? AVAudioPlayer(contentsOf: url) {
+                ding.delegate = self
+                player = ding
+                if ding.play() { return }
+                player = nil
+            }
+            speak()
+        }
+
+        private func speak() {
+            guard let text = pendingSpeech, bluetooth else { stopSound(); return }
+            pendingSpeech = nil
+            // 버스 번호는 숫자마다 끊어 읽고, 정류장 이름의 점은 공백으로 읽어요.
+            let numbered = pronounceBusNumbers(text)
+            let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
+            let utterance = AVSpeechUtterance(string: spoken)
+            utterance.voice = koreanVoice()
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.pitchMultiplier = 1.0
+            activeUtterance = utterance
+            speech.speak(utterance)
+        }
+
+        private func stopSound() {
+            player?.stop()
+            player = nil
+            pendingSpeech = nil
+            activeUtterance = nil
+            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+            releaseAudio()
+        }
+
+        // 줄였던 음악 소리를 다시 키워요.
+        private func releaseAudio() {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+
+        func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
+            guard finished === player else { return }
+            player = nil
+            speak()
+        }
+
+        func audioPlayerDecodeErrorDidOccur(_ failed: AVAudioPlayer, error: Error?) {
+            guard failed === player else { return }
+            player = nil
+            speak()
+        }
+
+        private func finishSpeech(_ utterance: AVSpeechUtterance) {
+            // 이전 안내의 종료 콜백이 새 안내의 세션을 해제하지 않게 해요.
+            guard activeUtterance === utterance else { return }
+            activeUtterance = nil
+            if player == nil, pendingSpeech == nil { releaseAudio() }
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            finishSpeech(utterance)
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+            finishSpeech(utterance)
+        }
+
+        private func cancelArrival() {
+            boardingArrived = false
+            pendingArrival?.cancel()
+            pendingArrival = nil
+        }
+
+        // 지하철 하차 알림 중에만 가속도를 읽어, 1초 평균을 웹(motion.js)에 보내요.
+        private func setMotion(_ enabled: Bool) {
+            guard enabled, motion.isDeviceMotionAvailable else {
+                motion.stopDeviceMotionUpdates()
+                motionSamples = []
+                return
+            }
+            guard !motion.isDeviceMotionActive else { return }
+            motion.deviceMotionUpdateInterval = 0.1
+            motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] data, _ in
+                guard let self, let data else { return }
+                let a = data.userAcceleration, r = data.attitude.rotationMatrix
+                // 휴대폰 기준 가속도를 바닥 기준으로 돌려 수평 성분만 남겨요.
+                self.motionSamples.append((r.m11 * a.x + r.m21 * a.y + r.m31 * a.z,
+                                           r.m12 * a.x + r.m22 * a.y + r.m32 * a.z,
+                                           (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()))
+                guard self.motionSamples.count >= 10 else { return }
+                let count = Double(self.motionSamples.count)
+                let x = self.motionSamples.reduce(0.0) { $0 + $1.x } / count
+                let y = self.motionSamples.reduce(0.0) { $0 + $1.y } / count
+                let mean = self.motionSamples.reduce(0.0) { $0 + $1.size } / count
+                let shake = (self.motionSamples.reduce(0.0) { $0 + ($1.size - mean) * ($1.size - mean) } / count).squareRoot()
+                self.motionSamples = []
+                self.web?.evaluateJavaScript("window.__busMotion && window.__busMotion(\(x), \(y), \(shake), \(Date().timeIntervalSince1970 * 1000))")
+            }
         }
 
         private func startLocation() {
-            guard !trackingLocation else { return }
-            trackingLocation = true
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["BUS_DEMO"] != nil { return }
+            #endif
             if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
             location.startUpdatingLocation()
         }
@@ -299,7 +590,7 @@ struct BusWeb: UIViewRepresentable {
                     guard let self, let activity = self.activity, var state = self.lastContent else { return }
                     state.alternate = !(state.alternate ?? false)
                     self.lastContent = state
-                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(25)
+                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     await activity.update(.init(state: state, staleDate: state.stale == true ? Date() : expires))
                 }
             }

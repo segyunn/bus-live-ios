@@ -7,7 +7,8 @@ import WidgetKit
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
-                             status: context.state.status, target: context.state.target)
+                             status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
+                             allowWave: !isStale(context), alternate: context.state.alternate == true)
             // 투명에 가까운 색을 주면 iOS 26부터 시스템 유리 효과가 보여요.
             .activityBackgroundTint(.black.opacity(0.5))
             .activitySystemActionForegroundColor(.white)
@@ -17,12 +18,12 @@ import WidgetKit
                 DynamicIslandExpandedRegion(.leading) {
                     IslandLayout.headline(
                         HStack(spacing: 4) {
-                            Image(systemName: "bus.fill")
-                                .font(.system(size: 18, weight: .semibold))
+                            Image(systemName: context.attributes.icon)
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color(hex: context.state.diagram.line))
                                 .accessibilityHidden(true)
                             RouteNumber(number: context.attributes.number, color: Color(hex: context.state.diagram.line),
-                                        size: IslandLayout.numberSize)
+                                        size: IslandLayout.numberSize, unit: context.attributes.unit)
                         }, edge: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -30,20 +31,21 @@ import WidgetKit
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     ExpandedIslandDetails(endpoints: context.attributes.endpoints, detail: detail(context),
-                                          status: context.state.status, target: context.state.target,
-                                          diagram: context.state.diagram, tick: context.state.tick)
+                                          status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
+                                          diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
+                                          alternate: context.state.alternate == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
-                CompactBusInformation(number: context.attributes.number, count: isStale(context) ? "확인 중" : context.state.compact,
-                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true)
+                CompactBusInformation(number: context.attributes.shortNumber, count: compactCount(context),
+                                      color: Color(hex: context.state.diagram.line), alternate: false,
+                                      rail: context.attributes.rail == true)
             } compactTrailing: {
-                CompactIslandLabel(text: context.state.alternate == true ? context.attributes.number : (isStale(context) ? "확인 중" : context.state.compact),
-                                   color: context.state.alternate == true ? Color(hex: context.state.diagram.line) :
-                                    (!isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white))
+                CompactIslandLabel(text: compactCount(context), color: countColor(context))
             } minimal: {
-                Image(systemName: "bus.fill").foregroundColor(Color(hex: context.state.diagram.line))
-                    .accessibilityLabel("버스")
+                CompactBusInformation(number: nil, count: compactCount(context),
+                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true,
+                                      countColor: countColor(context), rail: context.attributes.rail == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
             .keylineTint(Color(hex: context.state.diagram.line))
@@ -53,12 +55,18 @@ import WidgetKit
         let count = count(context)
         return RouteHeader(number: context.attributes.number, endpoints: context.attributes.endpoints,
                            highlight: count.highlight, rest: count.rest, detail: detail(context),
-                           numberColor: Color(hex: context.state.diagram.line))
+                           numberColor: Color(hex: context.state.diagram.line), unit: context.attributes.unit)
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
         if isStale(context) && left == 1 { return StopCount(highlight: "1개", rest: " 전", size: size) }
         return StopCount(highlight: left == 0 ? "도착" : left == 1 ? "곧 도착" : "\(left)개", rest: left <= 1 ? "" : " 전", size: size)
+    }
+    private func compactCount(_ context: ActivityViewContext<Trip>) -> String {
+        isStale(context) ? "\(context.state.left)개" : context.state.compact
+    }
+    private func countColor(_ context: ActivityViewContext<Trip>) -> Color {
+        !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white
     }
     private func isStale(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left > 0 && (context.isStale || context.state.stale == true)
@@ -78,25 +86,49 @@ import WidgetKit
     }
 }
 
+private extension Trip {
+    var icon: String { rail == true ? "tram.fill" : "bus.fill" }
+    var unit: String { rail == true ? "" : "번" }
+    // 접힌 아일랜드는 좁아서 긴 노선 이름은 「선」을 빼요. (수인분당선 → 수인분당, 인천 1호선 → 인천1)
+    var shortNumber: String {
+        guard rail == true, number.count > 4 else { return number }
+        return number.replacingOccurrences(of: "호선", with: "").replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "선", with: "")
+    }
+}
+
 private struct CompactBusInformation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var number, count: String
+    var number: String?
+    var count: String
     var color: Color
     var alternate: Bool
+    var countColor = Color.white
+    var rail = false
+
+    private var icon: String { rail ? "tram.fill" : "bus.fill" }
 
     var body: some View {
         ZStack {
             if alternate {
-                CompactIslandLabel(text: count, color: .white)
+                CompactIslandLabel(text: count, color: countColor, narrow: true)
                     .transition(.opacity)
-            } else {
-                HStack(spacing: 3) {
-                    Image(systemName: "bus.fill")
-                        .font(.system(size: 15, weight: .semibold))
+            } else if let number {
+                HStack(spacing: 4) {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(color)
                     CompactIslandLabel(text: number, color: color)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(rail ? "\(number) 지하철" : "\(number)번 버스")
                 .transition(.opacity)
+            } else {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(color)
+                    .accessibilityLabel(rail ? "지하철" : "버스")
+                    .transition(.opacity)
             }
         }
         .lineLimit(1)

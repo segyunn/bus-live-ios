@@ -1,6 +1,7 @@
 (() => {
   if (location.hostname !== 'chltmddbsbus.vercel.app') return;
   let wasTracking = false, wasGps = false;
+  let wasMotion = false;
   const send = value => window.webkit.messageHandlers.busLive.postMessage(value);
   const percent = value => (parseFloat(value) || 0) / 100;
 
@@ -8,7 +9,18 @@
     const track = document.querySelector('#live-subway .subway-track');
     if (!track) return null;
     let bubble = '', crowd = '', crowdColor = '', ratio = 0.5;
-    const nodes = [...track.querySelectorAll('.st-node')].map(node => {
+    const stationNodes = [...track.querySelectorAll('.st-node')];
+    // 중간 종착역 오른쪽의 회색 선 시작점은 애니메이션 여부와 무관하게 읽어요.
+    const terminalIndex = stationNodes.findIndex(node => node.querySelector('.st-line-right.line-passed'));
+    const terminalGrayStart = terminalIndex >= 0 ? (terminalIndex + 0.5) / stationNodes.length : null;
+    // 웹 노선도는 긴 이름을 …로 줄여 보여주므로, 앱에는 줄이기 전 이름을 보내요.
+    const fullName = label => {
+      const main = label.querySelector('.st-main');
+      if (!main) return label.textContent.trim();
+      const name = main.dataset.full && main.textContent === main.dataset.cut ? main.dataset.full : main.textContent;
+      return [name.trim(), label.querySelector('.st-skip')?.textContent].filter(Boolean).join(' ');
+    };
+    const nodes = stationNodes.map(node => {
       const label = node.querySelector('.st-name');
       const dot = node.querySelector('.st-dot');
       const chevron = node.querySelector('.pos-chevron-dot, .pos-chevron-between');
@@ -25,10 +37,11 @@
       const kind = ['turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
         .find(k => dot && dot.classList.contains('dot-' + k));
       return {
-        name: label.textContent.trim().slice(0, 40),
+        name: fullName(label).slice(0, 40),
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
         dot: dot ? (kind || 'stop') : '',
         mark: dot ? dot.textContent.trim() : '',
+        alertKind: ['arrive', 'alert', 'target'].find(k => dot?.classList.contains('dot-' + k)) || null,
         chevron: chevron ? (between ? 'between' : 'dot') : '',
         left: !!node.querySelector('.st-line-left'),
         right: !!node.querySelector('.st-line-right'),
@@ -38,8 +51,13 @@
       };
     });
     const passedBar = track.querySelector('.subway-passed-bar');
+    const waveBar = track.querySelector('.subway-wave-bar');
+    const waveStart = percent(waveBar?.style.left);
+    const waveEnd = Math.min(1, waveStart + percent(waveBar?.style.width));
     return { nodes, bubble, crowd, crowdColor, ratio,
       passed: percent(passedBar?.style.width),
+      waveEnabled: !!waveBar && !state.locationStale && waveEnd > waveStart,
+      waveStart, waveEnd, terminalGrayStart,
       main: state.theme.main, line: state.theme.line };
   }
 
@@ -73,6 +91,13 @@
   // 버전은 제목 바로 오른쪽에 두고 별도의 줄을 만들지 않아요.
   style.textContent += '.app-title-row h1:has(>.bus-app-version){display:flex;align-items:baseline;gap:8px;white-space:nowrap}'
     + '.bus-app-version{font-size:12px;font-weight:600;color:var(--text-muted);letter-spacing:normal;white-space:nowrap}';
+  // iOS 보조 조작부에만 유리 질감. 지도 위 컨트롤·주요 알림 카드의 가독성은 유지합니다.
+  style.textContent += 'html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn){'
+    + 'background:color-mix(in srgb,var(--bg,white) 78%,transparent)!important;'
+    + '-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);'
+    + 'box-shadow:inset 0 1px 0 rgba(255,255,255,.68),0 3px 13px rgba(15,23,42,.10);}'
+    + 'html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn):active{transform:scale(.97)}'
+    + '@media(prefers-reduced-transparency:reduce){html.native-app :is(.map-open-btn,.step-arrow-btn,.fav-sq-btn,.fav-toggle-btn){-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--bg,white)!important;}}';
   // 두 번 눌러 확대되거나, 입력 칸을 누를 때 화면이 커지지 않게 해요.
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
   document.head.appendChild(style);
@@ -124,8 +149,8 @@
   function reportNav() {
     const board = document.getElementById('nav-tab-board');
     if (!board) return;
-    const nav = board.classList.contains('active') ? 'board'
-      : document.getElementById('nav-tab-nav')?.classList.contains('active') ? 'nav' : 'route';
+    const nav = ['board', 'nav', 'metro', 'settings']
+      .find(name => document.getElementById('nav-tab-' + name)?.classList.contains('active')) || 'route';
     // 팝업이나 글자 입력 중에는 메뉴가 가리지 않게 숨겨요.
     const covered = !!document.querySelector('dialog[open], .modal-backdrop:not(.hidden)')
       || !!document.activeElement?.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])');
@@ -133,7 +158,7 @@
     const back = !!button && !button.disabled && !covered;
     document.documentElement.classList.toggle('bus-covered', covered);
     // 초기화 버튼은 화면에 고정하면 지도 버튼을 가려서, 맨 위에 있을 때만 띄워요.
-    const reset = !covered && window.scrollY < 12 && !!document.getElementById('app-reset');
+    const reset = nav !== 'settings' && !covered && window.scrollY < 12 && !!document.getElementById('app-reset');
     const next = [nav, covered, back, reset].join();
     if (next === lastNav) return;
     lastNav = next;
@@ -145,6 +170,9 @@
   document.addEventListener('focusout', () => setTimeout(reportNav, 50));
   reportNav();
 
+  const isRail = () => (state.routeObj?._cityCode || state.routeObj?.city) === 'METRO';
+  const soundOn = () => localStorage.getItem('bus_alert_sound') !== 'off';
+
   function snapshot() {
     if (typeof state === 'undefined') return;
     if (state.timer) { showAppBadge(); paintLiveButton(); }
@@ -152,6 +180,10 @@
     const gps = tracking && state.trackMode === 'GPS';
     if (gps !== wasGps) send({ gpsTracking: gps });
     wasGps = gps;
+    // 지하철 하차 알림 중에만 가속도 센서를 켜요.
+    const motion = Boolean(window.MotionFix?.wanted());
+    if (motion !== wasMotion) send({ motion });
+    wasMotion = motion;
     if (tracking && !wasTracking) send({ haptic: 'success' });
     if (!tracking && wasTracking) send({ stop: true });
     wasTracking = tracking;
@@ -159,24 +191,82 @@
     const found = state.lastFound;
     const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
     const number = text('#live-header .route-no');
-    const endpoints = [...document.querySelectorAll('#live-header .ep-name')].map(e => e.textContent).join(' - ');
+    let endpoints = [...document.querySelectorAll('#live-header .ep-name')].map(e => e.textContent).join(' - ');
     const diagram = readDiagram();
     if (!number || !diagram || !diagram.nodes.length || !Number.isFinite(found.diff)) return;
     // 웹 카드와 같은 상태 문장이에요. 「으로/로」는 웹의 withEuro 가 받침을 보고 정해요.
-    const next = state.stations.find(s => s.ord === found.ord + 1)?.name;
-    const status = found.in_transit && next ? `${withEuro(next)} 이동 중`
-      : state.trackMode === 'GPS' ? `${found.name} 부근` : `${found.name}에 정차 중`;
+    const nextStation = state.stations.find(s => s.ord === found.ord + 1);
+    const currentStation = state.stations.find(s => s.ord === found.ord);
+    const targetStation = state.stations.find(s => s.ord === state.targetOrd);
+    const next = nextStation?.name;
+    // 순환 열차에는 종점이 없으므로, 종점 칸에 알림을 설정한 역을 보여줘요.
+    if (isRail() && state.routeObj?.raw_no === '2호선') {
+      if (found.round && targetStation?.name) {
+        endpoints = `${found.train || (found.parity === 0 ? '내선순환' : '외선순환')} - ${targetStation.name}`;
+      } else if (found.end) {
+        endpoints = `${found.end}행`;
+      }
+    }
+    const moving = !!(found.in_transit && next);
+    const statusName = moving ? next : currentStation?.name || found.name;
+    const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
+    const status = statusName + statusTail;
+    diagram.statusName = statusName;
+    diagram.statusTail = statusTail;
+    diagram.boarding = state.alarmMode === 'BOARD';
+    if (isRail() && typeof metroTransferLabels === 'function') {
+      const marks = station => metroTransferLabels(station?.sid, state.routeObj.raw_no).map(({line,short}) => ({
+        name: short, color: metroColor(line), ink: metroInk(metroColor(line))
+      }));
+      diagram.statusTransfers = marks(moving ? nextStation : currentStation);
+      diagram.targetTransfers = marks(targetStation);
+    }
     const checkedAt = found.fetched_at || 0;
     const eta = text('#live-main-info .remain-time');
-    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta,
+    const rail = isRail();
+    const targetName = targetStation?.name || '';
+    const subMarkup = rail && typeof stationSub === 'function' ? stationSub(targetName) : '';
+    const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
+    const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
+    const fastData = window.LIVBUS_METRO_FAST;
+    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || '';
+    const fastExit = rail && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
+    let fastTransfer = '';
+    if (rail && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+      const currentLeg = guideLeg();
+      const nextLeg = guide.legs[guide.i + 1];
+      if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
+        const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
+        const terminal = currentLeg.route.stops.at(-1)?.name || '';
+        fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
+      }
+    }
+    // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
+    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
+      sound: soundOn(),
       alertSteps: [...state.alertSteps],
-      checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > 25000),
+      checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
       boarding: state.alarmMode === 'BOARD',
-      target: state.stations.find(s => s.ord === state.targetOrd)?.name || '',
+      // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
+      continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
+        && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
+      target: speechTarget,
+      moving,
+      fastExit,
+      fastTransfer,
       diagram: JSON.stringify(diagram) });
   }
 
+  // 앱이 블루투스 연결 상태를 알려줘요. 안내가 GPS 로 도착을 먼저 알면 앱에도 전해요.
+  send({ audioRoute: true });
+  // 설정 탭에서 고른 안내 목소리를 앱에 알려요.
+  const sendVoice = () => send({ voicePick: localStorage.getItem('bus_voice') || 'yuna' });
+  sendVoice();
+  document.addEventListener('bus-voice', sendVoice);
+  document.addEventListener('bus-voice-preview', () => send({ voicePreview: true }));
+  document.addEventListener('bus-arrived', event => send({ arrived: true, sound: soundOn(), ...event.detail }));
+  document.addEventListener('bus-boarded', () => { snapshot(); send({ boarded: true, sound: soundOn() }); });
   setInterval(snapshot, 1000);
   // 앱이 강제로 꺼지면서 남은 실시간 현황은, 다시 열었을 때 알림이 없으면 지워요.
   setTimeout(() => { if (typeof state !== 'undefined' && !state.timer) send({ stop: true }); }, 10000);
@@ -191,14 +281,18 @@
   let refreshedAt = 0, refreshing = false;
   window.__busTick = (lat, lon, timestamp, accuracy) => {
     if (typeof state === 'undefined' || !state.timer) return snapshot();
-    if (state.trackMode === 'GPS' && (timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
-    if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
-    else { state.userLat = lat; state.userLon = lon; }
+    if (state.trackMode === 'GPS' && (accuracy > 150 || timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
+    // 부정확한 위치는 화면이 꺼졌을 때 깨우는 데만 쓰고 기록하지 않아요.
+    if (accuracy <= 150) {
+      if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
+      else { state.userLat = lat; state.userLon = lon; }
+    }
     if (state.trackMode === 'GPS' && typeof refreshLive === 'function') {
       void refreshLive({ cachedOnly: true }).finally(snapshot);
       return;
     }
-    if (!refreshing && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
+    // 앞선 조회가 백그라운드에서 멈춰 있으면 20초 뒤에는 다시 시도해요.
+    if ((!refreshing || Date.now() - refreshedAt >= 20000) && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
       refreshing = true;
       refreshedAt = Date.now();
       refreshLive().finally(() => { refreshing = false; snapshot(); });
