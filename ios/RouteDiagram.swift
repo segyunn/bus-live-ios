@@ -28,13 +28,20 @@ struct RouteDiagram: Codable, Hashable {
 }
 
 extension Color {
-    init(hex: String, shade: Double = 1) {
+    init(hex: String, shade: Double = 1, whiteMix: Double = 0) {
         let raw = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         // CSS shorthand (#fff 등)을 RGB 6자리로 확장합니다.
         let rgb = raw.count == 3 ? raw.map { String(repeating: String($0), count: 2) }.joined() : raw
         let value = rgb.count == 6 ? (UInt32(rgb, radix: 16) ?? 0x64748B) : 0x64748B
-        self.init(red: Double(value >> 16 & 255) / 255 * shade, green: Double(value >> 8 & 255) / 255 * shade, blue: Double(value & 255) / 255 * shade)
+        let mix = min(1, max(0, whiteMix))
+        func channel(_ value: UInt32) -> Double {
+            min(1, Double(value & 255) / 255 * shade) * (1 - mix) + mix
+        }
+        self.init(red: channel(value >> 16), green: channel(value >> 8), blue: channel(value))
     }
+
+    // 검은 실시간 현황에서만 원래 노선색에 흰색을 살짝 섞어 가독성을 높여요.
+    static func liveRoute(_ hex: String) -> Color { Color(hex: hex, whiteMix: 0.12) }
 }
 
 // 웹 화면과 같은 Pretendard 를 써요. 크기는 고정이라 노선도 자리가 밀리지 않아요.
@@ -242,7 +249,7 @@ struct RouteCard: View {
     var body: some View {
         GeometryReader { geometry in
             let slot = geometry.size.width / CGFloat(max(diagram.nodes.count, 1))
-            let line = Color(hex: diagram.line)
+            let line = Color.liveRoute(diagram.line)
             ZStack(alignment: .topLeading) {
                 // 선, 지나온 구간, 빛을 모두 둥근 선 모양 안에서만 보여줘요.
                 ZStack(alignment: .topLeading) {
@@ -288,7 +295,7 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 긴 이름은 전부 보이게 두 줄, 모자라면 세 줄로 나누고 글씨를 칸에 맞춰요(가장 작게 6.5).
+    // 긴 이름은 전부 보이게 두 줄, 모자라면 세 줄로 나누고 실제 너비에 맞춰요.
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         var lines = nameLines(node.name)
         let strong = node.style == "bold" || node.style == "alert"
@@ -307,11 +314,10 @@ struct RouteCard: View {
             lines.replaceSubrange(i...i, with: [String(letters[..<half]), String(letters[half...])])
         }
         // 세 줄도 두 줄 자리(22pt) 안에 들어가게 해서 칸 높이와 아래 줄은 그대로예요.
-        let size = min(lines.count > 2 ? 6.8 : base, max(6.5, fitted()))
+        let size = max(1, min(lines.count > 2 ? 6.8 : base, fitted()))
         return VStack(spacing: lines.count > 2 ? -1 : 0) {
             ForEach(lines.indices, id: \.self) { i in
-                // 그래도 넘치는 아주 긴 이름은 「후문」 같은 끝 글자를 남겨요.
-                Text(lines[i]).lineLimit(1).truncationMode(.middle)
+                Text(lines[i]).lineLimit(1).minimumScaleFactor(0.5)
             }
         }
         .font(.app(size, strong ? .heavy : .medium))
@@ -357,8 +363,8 @@ struct RouteCard: View {
         let length = end - start
         let beam = min(240, width * 0.4)
         if length > 0, beam > 0 {
-            // 갱신 ID가 바뀔 때 새 빛을 왼쪽 바깥에서 오른쪽 바깥까지 이동합니다.
-            // 끝 위치에서는 빛이 완전히 마스크 밖이므로 정지 상태에 원래 노선색만 남습니다.
+            // 갱신 ID가 바뀔 때 왼쪽에서 오른쪽으로 빛을 보냅니다.
+            // iOS가 애니메이션을 건너뛰어도 전방 구간 안에 은은한 빛이 남도록 해요.
             ZStack {
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
@@ -368,9 +374,10 @@ struct RouteCard: View {
                     .init(color: .clear, location: 1)
                 ], startPoint: .leading, endPoint: .trailing)
                 .frame(width: beam, height: 5)
-                .offset(x: (length + beam) / 2)
+                .offset(x: length * 0.28)
                 .id(tick)
-                .transition(.asymmetric(insertion: .offset(x: -(length + beam), y: 0), removal: .identity))
+                .transition(.asymmetric(insertion: .offset(x: -(length * 0.78 + beam / 2), y: 0),
+                                        removal: .opacity))
             }
             .frame(width: length, height: 5)
             .clipped()
@@ -407,10 +414,10 @@ struct RouteCard: View {
         let core: CGFloat = density == .island ? 15 : 16
         return ZStack {
             // 갱신될 때마다 밝아졌다 어두워지기를 번갈아 해요.
-            Circle().fill(Color(hex: diagram.line).opacity(tick % 2 == 0 ? 0.65 : 0.12))
+            Circle().fill(Color.liveRoute(diagram.line).opacity(tick % 2 == 0 ? 0.65 : 0.12))
                 .frame(width: halo, height: halo)
             Circle().fill(.white).frame(width: rim, height: rim).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-            Circle().fill(Color(hex: diagram.main)).frame(width: core, height: core)
+            Circle().fill(Color.liveRoute(diagram.main)).frame(width: core, height: core)
             Text("›").font(.app(14, .black)).foregroundColor(.white).offset(y: -1)
         }
     }
@@ -433,7 +440,7 @@ struct RouteCard: View {
             }
             .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 18)
             .background(node.passed ? passedFill : dotFill, in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color(hex: diagram.line), lineWidth: 1.8))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(node.passed ? passedLine : Color.liveRoute(diagram.line), lineWidth: 1.8))
             .fixedSize()
         case "skipped-stop":
             ring(size: 12, width: 1.6, color: faint)
@@ -443,19 +450,43 @@ struct RouteCard: View {
                         .rotationEffect(.degrees(-45))
                 }
         case "end":
-            ring(size: 16, width: 3.5, color: node.passed ? passedLine : Color(hex: diagram.line), fill: node.passed ? passedFill : dotFill)
+            ring(size: 16, width: 3.5, color: node.passed ? passedLine : Color.liveRoute(diagram.line), fill: node.passed ? passedFill : dotFill)
         case "passed":
             ring(size: 12, width: 2.5, color: passedLine, fill: passedFill)
         default:
-            ring(size: 13, width: 2.8, color: Color(hex: diagram.line))
+            ring(size: 13, width: 2.8, color: Color.liveRoute(diagram.line))
         }
     }
 
-    private func alarmIcon(_ kind: String, size: CGFloat) -> some View {
-        Image(systemName: kind == "alert" ? "siren" : "bell")
-            .font(.system(size: size, weight: .semibold))
-            .foregroundColor(Color(hex: kind == "alert" ? "#B91C1C" : kind == "arrive" ? "#0369A1" : "#925000"))
-            .accessibilityLabel(kind == "alert" ? "접근 알림" : kind == "arrive" ? "도착 알림" : "알림 정류장")
+    @ViewBuilder private func alarmIcon(_ kind: String, size: CGFloat) -> some View {
+        if kind == "alert" {
+            // 웹의 경고등 픽토그램과 동일한 형태를 직접 그려 SF Symbol 지원 여부와 무관하게 표시해요.
+            let side = size * 1.4
+            let u = side / 24
+            Path { p in
+                p.move(to: CGPoint(x: 10*u, y: 3*u))
+                p.addLine(to: CGPoint(x: 14*u, y: 3*u))
+                p.addLine(to: CGPoint(x: 19*u, y: 8*u))
+                p.addLine(to: CGPoint(x: 19*u, y: 17*u))
+                p.addLine(to: CGPoint(x: 5*u, y: 17*u))
+                p.addLine(to: CGPoint(x: 5*u, y: 8*u))
+                p.closeSubpath()
+                p.move(to: CGPoint(x: 3*u, y: 21*u))
+                p.addLine(to: CGPoint(x: 21*u, y: 21*u))
+                p.move(to: CGPoint(x: 12*u, y: 7*u))
+                p.addLine(to: CGPoint(x: 12*u, y: 11*u))
+                p.move(to: CGPoint(x: 12*u, y: 14*u))
+                p.addLine(to: CGPoint(x: 12*u, y: 14.2*u))
+            }
+            .stroke(Color(hex: "#B91C1C"), style: StrokeStyle(lineWidth: 2.1*u, lineCap: .round, lineJoin: .round))
+            .frame(width: side, height: side)
+            .accessibilityLabel("접근 알림")
+        } else {
+            Image(systemName: "bell")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundColor(Color(hex: kind == "arrive" ? "#0369A1" : "#925000"))
+                .accessibilityLabel(kind == "arrive" ? "도착 알림" : "알림 정류장")
+        }
     }
 
     private func ring(size: CGFloat, width: CGFloat, color: Color, fill: Color = dotFill) -> some View {

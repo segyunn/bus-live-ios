@@ -13,7 +13,7 @@
     // 중간 종착역 오른쪽의 회색 선 시작점은 애니메이션 여부와 무관하게 읽어요.
     const terminalIndex = stationNodes.findIndex(node => node.querySelector('.st-line-right.line-passed'));
     const terminalGrayStart = terminalIndex >= 0 ? (terminalIndex + 0.5) / stationNodes.length : null;
-    // 웹 노선도는 긴 이름을 …로 줄여 보여주므로, 앱에는 줄이기 전 이름을 보내요.
+    // 웹 노선도가 줄을 나누어도 앱에는 원래 정류장 이름을 보내요.
     const fullName = label => {
       const main = label.querySelector('.st-main');
       if (!main) return label.textContent.trim();
@@ -37,7 +37,7 @@
       const kind = ['turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
         .find(k => dot && dot.classList.contains('dot-' + k));
       return {
-        name: fullName(label).slice(0, 40),
+        name: fullName(label),
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
         dot: dot ? (kind || 'stop') : '',
         mark: dot ? dot.textContent.trim() : '',
