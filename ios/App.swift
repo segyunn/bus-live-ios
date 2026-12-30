@@ -91,6 +91,7 @@ struct BusWeb: UIViewRepresentable {
         private var alerts = TripAlerts()
         private var boardingArrived = false
         private var boardedPlace = ""
+        private var boardedDisplayPlace = ""
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
@@ -150,7 +151,8 @@ struct BusWeb: UIViewRepresentable {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
                 let body = data["body"] as? String ?? ""
                 if data["sound"] as? Bool ?? true { playAlert(body) }
-                send(data["title"] as? String ?? "정류장 도착", body, id: "bus-0")
+                send(data["notificationTitle"] as? String ?? data["title"] as? String ?? "정류장 도착",
+                     data["notificationBody"] as? String ?? body, id: "bus-0")
                 return
             }
             if let tab = data["nav"] as? String {
@@ -185,7 +187,7 @@ struct BusWeb: UIViewRepresentable {
                 cancelArrival()
                 let body = "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
                 if data["sound"] as? Bool ?? true { playAlert(body) }
-                send("하차 알림 시작", body, id: "bus-0")
+                send("\(boardedDisplayPlace) 도착", "하차알림 시작됨", id: "bus-0")
                 return
             }
             if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
@@ -238,17 +240,22 @@ struct BusWeb: UIViewRepresentable {
                 if !boarding, departureNotice, let transfer = data["transferNotice"] as? String, !transfer.isEmpty {
                     body += " 이번 \(rail ? "역" : "정류장")에서 " + transfer
                 }
-                if boarding, left == 0 { boardedPlace = arrivalPlace(target) }
+                if boarding, left == 0 {
+                    boardedPlace = arrivalPlace(target)
+                    boardedDisplayPlace = diagram.displayTarget ?? target
+                }
+                let notificationTitle = data["notificationTitle"] as? String
+                let notificationBody = data["notificationBody"] as? String ?? body
                 let announce: () -> Void = { [weak self] in
                     guard let self else { return }
                     if sound { self.playAlert(body) }
                     if left == 0 {
-                        self.send(route, body, id: "bus-0")
+                        self.send(notificationTitle ?? route, notificationBody, id: "bus-0")
                     } else if left == 1, moving {
-                        self.send("\(route) 도착 안내", body, id: "bus-departure")
+                        self.send(notificationTitle ?? "\(route) 도착 안내", notificationBody, id: "bus-departure")
                     } else {
-                        self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
-                                  body, id: "bus-\(left)")
+                        self.send(notificationTitle ?? ("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전"),
+                                  notificationBody, id: "bus-\(left)")
                     }
                 }
                 if left == 0, boardNext {
@@ -394,7 +401,7 @@ struct BusWeb: UIViewRepresentable {
             }
         }
 
-        // 안내 문장. 푸시 알림 글과 음성이 같아요.
+        // 음성 안내 문장. 화면 알림은 브리지의 짧은 요약을 사용해요.
         private func place(_ name: String) -> String {
             if rail {
                 if name.hasSuffix("역") { return name }

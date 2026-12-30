@@ -173,6 +173,60 @@
   const isRail = () => (state.routeObj?._cityCode || state.routeObj?.city) === 'METRO';
   const soundOn = () => localStorage.getItem('bus_alert_sound') !== 'off';
 
+  function stationNames(name, rail) {
+    const markup = rail && typeof stationSub === 'function' ? stationSub(name) : '';
+    const sub = markup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
+    return { speechTarget: sub ? `${name}, ${sub}` : name,
+      displayTarget: sub ? `${name}(${sub})` : name };
+  }
+
+  function targetDetails(rail, boarding, targetName, targetStation) {
+    const fastData = window.LIVBUS_METRO_FAST;
+    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
+    // 내리는 문은 목표역과 해당 진행 방향이 정확히 일치하는 자료가 있을 때만 전달.
+    const targetFrom = state.stations.find(s => s.ord === state.targetOrd - 1)?.name || '';
+    const side = rail && !boarding ? fastData?.doorSide?.(state.routeObj?.raw_no, targetName, targetFrom, targetToward) : '';
+    const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
+    const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
+    let fastTransfer = '';
+    if (rail && !boarding && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+      const currentLeg = guideLeg();
+      const nextLeg = guide.legs[guide.i + 1];
+      if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
+        const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
+        const terminal = currentLeg.route.stops.at(-1)?.name || '';
+        fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
+      }
+    }
+    return { doorSide, fastExit: fastTransfer ? "" : fastExit, fastTransfer };
+  }
+
+  // 알림 배너는 TTS 문장 대신 필요한 항목만 짧게 표시해요.
+  function notificationSummary({ target, number, rail, boarding, left, moving, doorSide, fastExit, fastTransfer, transferNotice }) {
+    const route = rail ? number : number + '번';
+    const mode = boarding ? '승차알림' : '하차알림';
+    const heading = left === 0 ? '도착' : left === 1 && moving ? '곧 도착' : `${left}개 전`;
+    const title = `${target || route} ${heading}`;
+    const parts = [];
+    if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
+    if (!boarding) {
+      if (doorSide && left !== 0) parts.push('내리는 문 ' + doorSide);
+      const position = value => value.replace(/\s*다시\s*/g, '-').replace(/\s*또는\s*/g, ', ');
+      if (fastExit) parts.push('빠른 하차 ' + position(fastExit));
+      if (fastTransfer) parts.push('빠른 환승 ' + position(fastTransfer));
+      if (transferNotice) {
+        const summary = transferNotice.trim()
+          .replace(/(?:으로|로)?\s*환승하세요\./, '')
+          .replace(/\s*환승 소요시간은\s*(\d+)분입니다\./, ' · 소요시간 $1분')
+          .replace(/\s*승차 알림을 시작합니다\.$/, '');
+        if (summary) parts.push('환승 ' + summary);
+      }
+    }
+    if (left === 0) parts.push(!boarding && transferNotice ? '승차알림 시작됨' : mode + ' 종료됨');
+    if (!parts.length) parts.push(`${route} ${mode}`);
+    return { notificationTitle: title, notificationBody: parts.join(' · ') };
+  }
+
   function snapshot() {
     if (typeof state === 'undefined') return;
     if (state.timer) { showAppBadge(); paintLiveButton(); }
@@ -226,29 +280,10 @@
     const eta = text('#live-main-info .remain-time');
     const rail = isRail();
     const targetName = targetStation?.name || '';
-    const subMarkup = rail && typeof stationSub === 'function' ? stationSub(targetName) : '';
-    const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
-    const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
-    // 실시간 현황에는 부역명을 괄호로 쓰고, TTS는 쉼표를 유지해 잠시 쉬어요.
-    if (rail) diagram.displayTarget = subName ? `${targetName}(${subName})` : targetName;
-    const fastData = window.LIVBUS_METRO_FAST;
-    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
+    const { speechTarget, displayTarget } = stationNames(targetName, rail);
+    if (rail) diagram.displayTarget = displayTarget;
     const boarding = state.alarmMode === 'BOARD';
-    // 내리는 문은 목표역과 해당 진행 방향이 정확히 일치하는 자료가 있을 때만 전달.
-    const targetFrom = state.stations.find(s => s.ord === state.targetOrd - 1)?.name || '';
-    const side = rail && !boarding ? fastData?.doorSide?.(state.routeObj?.raw_no, targetName, targetFrom, targetToward) : '';
-    const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
-    const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
-    let fastTransfer = '';
-    if (rail && !boarding && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
-      const currentLeg = guideLeg();
-      const nextLeg = guide.legs[guide.i + 1];
-      if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
-        const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
-        const terminal = currentLeg.route.stops.at(-1)?.name || '';
-        fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
-      }
-    }
+    const { doorSide, fastExit, fastTransfer } = targetDetails(rail, boarding, targetName, targetStation);
     let arrivalBody = '', transferNotice = '';
     if (!boarding && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
       const leg = guideLeg(), stop = guideTargetStop();
@@ -268,6 +303,8 @@
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
+      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving,
+        doorSide, fastExit, fastTransfer, transferNotice }),
       moving,
       fastExit: fastTransfer ? "" : fastExit,
       fastTransfer,
@@ -284,7 +321,23 @@
   sendVoice();
   document.addEventListener('bus-voice', sendVoice);
   document.addEventListener('bus-voice-preview', () => send({ voicePreview: true }));
-  document.addEventListener('bus-arrived', event => send({ arrived: true, sound: soundOn(), ...event.detail }));
+  document.addEventListener('bus-arrived', event => {
+    const payload = { arrived: true, sound: soundOn(), ...event.detail };
+    try {
+      if (typeof state !== 'undefined' && state.routeObj && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+        const stop = guideTargetStop();
+        if (stop?.name) {
+          const rail = guideRail(), { displayTarget } = stationNames(stop.name, rail);
+          const targetStation = state.stations?.find(s => s.ord === state.targetOrd);
+          const details = targetStation ? targetDetails(rail, false, stop.name, targetStation) : {};
+          const transferNotice = guideTransferMessage(stop, true);
+          Object.assign(payload, notificationSummary({ target: displayTarget, number: guideLeg().route.raw_no,
+            rail, boarding: false, left: 0, moving: false, ...details, transferNotice }));
+        }
+      }
+    } catch (_) { /* 요약에 실패해도 기존 도착 알림은 반드시 전달해요. */ }
+    send(payload);
+  });
   document.addEventListener('bus-boarded', () => { snapshot(); send({ boarded: true, sound: soundOn() }); });
   setInterval(snapshot, 1000);
   // 앱이 강제로 꺼지면서 남은 실시간 현황은, 다시 열었을 때 알림이 없으면 지워요.
