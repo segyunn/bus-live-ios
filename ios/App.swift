@@ -168,7 +168,7 @@ struct BusWeb: UIViewRepresentable {
                 guard boardingArrived else { return }
                 cancelArrival()
                 if data["sound"] as? Bool ?? true { playAlert("board-start") }
-                send("하차 알림 시작", "설정된 정거장에 도착했습니다. 하차 알림을 시작합니다.", id: "bus-0")
+                send("하차 알림 시작", "승차 완료 · 하차 알림 시작", id: "bus-0")
                 return
             }
             if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
@@ -211,10 +211,10 @@ struct BusWeb: UIViewRepresentable {
                     guard let self else { return }
                     if sound { self.playAlert("\(boarding ? "board" : "alight")-\(left)") }
                     if left == 0 {
-                        self.send(route, boarding ? "\(target)에 \(vehicle)가 도착했습니다." : "\(target)에 도착했습니다. 지금 하차해 주세요.", id: "bus-0")
+                        self.send(route, boarding ? "\(target): \(vehicle) 도착" : "\(target): 지금 하차하세요", id: "bus-0")
                     } else {
                         self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
-                                  "\(target)까지 \(left)\(rail ? "개 역" : "정거장") 남았습니다.", id: "bus-\(left)")
+                                  "\(target)까지 \(left)\(rail ? "개 역" : "정거장")", id: "bus-\(left)")
                     }
                 }
                 if left == 0, boardNext {
