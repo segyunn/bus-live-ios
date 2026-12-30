@@ -211,7 +211,7 @@ struct BusWeb: UIViewRepresentable {
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
             let moving = data["moving"] as? Bool ?? false
-            let departureNotice = left == 1 && moving && !departureAnnounced && !stale
+            let departureNotice = left == 1 && steps.contains(1) && moving && !departureAnnounced && !stale
             if departureNotice { departureAnnounced = true }
             // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
             let continues = data["continues"] as? Bool == true
@@ -390,6 +390,18 @@ struct BusWeb: UIViewRepresentable {
             rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
         }
 
+        private func pronounceBusNumbers(_ text: String) -> String {
+            guard let regex = try? NSRegularExpression(pattern: "(?<![0-9])([0-9]{3,4})번") else { return text }
+            let source = text as NSString
+            let output = NSMutableString(string: text)
+            let range = NSRange(location: 0, length: source.length)
+            for match in regex.matches(in: text, range: range).reversed() {
+                let digits = source.substring(with: match.range(at: 1)).map { String($0) }.joined(separator: ",")
+                output.replaceCharacters(in: match.range, with: digits + "번")
+            }
+            return output as String
+        }
+
         private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool,
                               doorSide: String?, fastExit: String?, fastTransfer: String?) -> String {
             if left == 0 {
@@ -409,10 +421,8 @@ struct BusWeb: UIViewRepresentable {
             if rail {
                 return "\(place(name))까지 \(count) 개 전입니다."
             }
-            let digits = number.filter { $0.isNumber }.map { String($0) }.joined(separator: ", ")
-            let spokenNumber = digits.isEmpty ? number : digits
             let busPlace = name.hasSuffix("정류장") ? name : name + " 정류장"
-            return "\(spokenNumber)번, \(busPlace)까지 \(count) 개 전입니다."
+            return "\(number)번, \(busPlace)까지 \(count) 개 전입니다."
         }
 
         private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {
@@ -482,8 +492,9 @@ struct BusWeb: UIViewRepresentable {
         private func speak() {
             guard let text = pendingSpeech, bluetooth else { stopSound(); return }
             pendingSpeech = nil
-            // 정류장 이름의 점(.)에서 문장이 끊기지 않게 해요.
-            let spoken = text.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
+            // 버스 번호는 숫자마다 끊어 읽고, 정류장 이름의 점은 공백으로 읽어요.
+            let numbered = pronounceBusNumbers(text)
+            let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
             let utterance = AVSpeechUtterance(string: spoken)
             utterance.voice = koreanVoice()
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
