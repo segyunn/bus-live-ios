@@ -24,9 +24,11 @@ workflows:
           set -euo pipefail
           cd ios
           /tmp/xcodegen/bin/xcodegen generate
-          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          BUILD_DIR="${TMPDIR:-/tmp}/BusLiveDerivedData"
+          rm -rf "$BUILD_DIR" Payload BusLive-Test.ipa
+          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$BUILD_DIR" CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/BusLive.app Payload/
+          cp -R "$BUILD_DIR/Build/Products/Release-iphoneos/BusLive.app" Payload/
           zip -qry BusLive-Test.ipa Payload
     artifacts:
       - ios/BusLive-Test.ipa
