@@ -79,7 +79,7 @@ struct BusWeb: UIViewRepresentable {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "busLive")
     }
 
-    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         weak var web: WKWebView?
         private let location = CLLocationManager()
         private let motion = CMMotionManager()
@@ -90,6 +90,7 @@ struct BusWeb: UIViewRepresentable {
         private var updated = Date.distantPast
         private var alerts = TripAlerts()
         private var boardingArrived = false
+        private var boardedPlace = ""
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
@@ -102,6 +103,7 @@ struct BusWeb: UIViewRepresentable {
             self.nav = nav
             super.init()
             location.delegate = self
+            speech.delegate = self
             UNUserNotificationCenter.current().delegate = self
             try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
             for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
@@ -139,8 +141,9 @@ struct BusWeb: UIViewRepresentable {
             if data["audioRoute"] != nil { pushRoute(); return }
             if data["arrived"] as? Bool == true {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
-                if data["sound"] as? Bool ?? true { playAlert("alight-0") }
-                send(data["title"] as? String ?? "정류장 도착", data["body"] as? String ?? "", id: "bus-0")
+                let body = data["body"] as? String ?? ""
+                if data["sound"] as? Bool ?? true { playAlert(body) }
+                send(data["title"] as? String ?? "정류장 도착", body, id: "bus-0")
                 return
             }
             if let tab = data["nav"] as? String {
@@ -167,8 +170,9 @@ struct BusWeb: UIViewRepresentable {
             if data["boarded"] as? Bool == true {
                 guard boardingArrived else { return }
                 cancelArrival()
-                if data["sound"] as? Bool ?? true { playAlert("board-start") }
-                send("하차 알림 시작", "설정된 정거장에 도착했습니다. 하차 알림을 시작할게요.", id: "bus-0")
+                let body = "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
+                if data["sound"] as? Bool ?? true { playAlert(body) }
+                send("하차 알림 시작", body, id: "bus-0")
                 return
             }
             if data["stop"] as? Bool == true { gpsTracking = false; cancelArrival(); endActivities(); key = nil; return }
@@ -207,15 +211,14 @@ struct BusWeb: UIViewRepresentable {
                 let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
+                let body = sentence(target, left: left, boarding: boarding)
+                if boarding, left == 0 { boardedPlace = place(target) }
                 let announce: () -> Void = { [weak self] in
                     guard let self else { return }
-                    if sound { self.playAlert("\(boarding ? "board" : "alight")-\(left)") }
+                    if sound { self.playAlert(body) }
                     if left == 0 {
-                        self.send(route, "\(target): 설정된 정거장에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료할게요.", id: "bus-0")
+                        self.send(route, body, id: "bus-0")
                     } else {
-                        let count = left == 1 ? "한 " : "\(left)"
-                        var body = "\(target) \(boarding ? "도착" : "하차")까지 \(count)정거장 \(boarding ? "전입니다." : "남았습니다.")"
-                        if left == 1 { body += boarding ? " 미리 준비하세요." : " 내릴 준비를 하세요." }
                         self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
                                   body, id: "bus-\(left)")
                     }
@@ -335,6 +338,8 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private var player: AVAudioPlayer?
+        private let speech = AVSpeechSynthesizer()
+        private var pendingSpeech: String?
 
         private var bluetooth: Bool {
             AVAudioSession.sharedInstance().currentRoute.outputs.contains {
@@ -349,32 +354,102 @@ struct BusWeb: UIViewRepresentable {
         @objc func audioRouteChanged() {
             DispatchQueue.main.async {
                 // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
-                if !self.bluetooth, self.player?.isPlaying == true { self.stopSound() }
+                if !self.bluetooth, self.player != nil || self.speech.isSpeaking { self.stopSound() }
                 self.pushRoute()
             }
         }
 
-        // 블루투스로 듣고 있을 때만 「솔!」 효과음과 안내를 재생해요.
-        private func playAlert(_ name: String) {
-            guard bluetooth, let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
+        // 안내 문장. 푸시 알림 글과 음성이 같아요.
+        private func place(_ name: String) -> String {
+            if rail { return name.hasSuffix("역") ? name : name + "역" }
+            return name
+        }
+
+        private func sentence(_ name: String, left: Int, boarding: Bool) -> String {
+            if left == 0 {
+                let stop = rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
+                return "\(stop)에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
+            }
+            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
+            var text = "\(place(name))까지 \(count) \(rail ? "개 역" : "정류장") 남았습니다."
+            if left == 1 { text += boarding ? " 승차 준비를 하세요." : " 하차 준비를 하세요." }
+            return text
+        }
+
+        // 유나 프리미엄 → 시리 음성 2 → 유나 향상됨 → 유나 기본 → 기본 한국어 순서예요.
+        // 시리 음성은 iOS 가 다른 앱에 내주지 않으면 건너뛰어요.
+        private func koreanVoice() -> AVSpeechSynthesisVoice? {
+            let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "ko-KR" }
+            let yuna = voices.filter { $0.name.contains("Yuna") || $0.name.contains("유나") || $0.identifier.contains("Yuna") }
+            let siri = voices.first { $0.identifier.lowercased().contains("siri") && $0.name.contains("2") }
+            return yuna.first { $0.quality == .premium }
+                ?? siri
+                ?? yuna.first { $0.quality == .enhanced }
+                ?? yuna.first
+                ?? AVSpeechSynthesisVoice(language: "ko-KR")
+        }
+
+        // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
+        private func playAlert(_ text: String) {
+            guard bluetooth else { return }
+            // 앞 안내는 바로 멈추고 새 안내를 해요.
+            player?.stop()
+            player = nil
+            pendingSpeech = nil
+            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, options: [.duckOthers])
                 try session.setActive(true)
-                player = try AVAudioPlayer(contentsOf: url)
-                player?.delegate = self
-                player?.play()
-            } catch {}
+            } catch { return }
+            pendingSpeech = text
+            if let url = Bundle.main.url(forResource: "ding", withExtension: "m4a"),
+               let ding = try? AVAudioPlayer(contentsOf: url) {
+                ding.delegate = self
+                player = ding
+                if ding.play() { return }
+                player = nil
+            }
+            speak()
+        }
+
+        private func speak() {
+            guard let text = pendingSpeech, bluetooth else { stopSound(); return }
+            pendingSpeech = nil
+            // 정류장 이름의 점(.)에서 문장이 끊기지 않게 해요.
+            let spoken = text.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
+            let utterance = AVSpeechUtterance(string: spoken)
+            utterance.voice = koreanVoice()
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.pitchMultiplier = 1.0
+            speech.speak(utterance)
         }
 
         private func stopSound() {
             player?.stop()
             player = nil
-            // 줄였던 음악 소리를 다시 키워요.
+            pendingSpeech = nil
+            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+            releaseAudio()
+        }
+
+        // 줄였던 음악 소리를 다시 키워요.
+        private func releaseAudio() {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
 
-        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { stopSound() }
+        func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
+            guard finished === player else { return }
+            player = nil
+            speak()
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            DispatchQueue.main.async {
+                // 그새 새 안내가 시작됐으면 그대로 둬요.
+                if self.player == nil, !self.speech.isSpeaking { self.releaseAudio() }
+            }
+        }
 
         private func cancelArrival() {
             boardingArrived = false
