@@ -102,6 +102,7 @@ struct BusWeb: UIViewRepresentable {
         private var islandRotation: Task<Void, Never>?
         private var gpsTracking = false
         private var tripTracking = false
+        private var locationRunning = false
         private var rail = false
 
         private let nav: Nav
@@ -118,10 +119,9 @@ struct BusWeb: UIViewRepresentable {
             location.desiredAccuracy = kCLLocationAccuracyHundredMeters
             location.distanceFilter = 50
             location.pausesLocationUpdatesAutomatically = false
-            location.allowsBackgroundLocationUpdates = true
-            location.showsBackgroundLocationIndicator = true
-            // 앱이 켜져 있는 동안에는 늘 위치를 받아요. 백그라운드에서는 새로 시작할 수 없어서 멈추지 않아요.
-            startLocation()
+            location.allowsBackgroundLocationUpdates = false
+            location.showsBackgroundLocationIndicator = false
+            // 실제 승차·하차 알림이 켜진 동안만 백그라운드 위치를 사용해요.
         }
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -133,7 +133,7 @@ struct BusWeb: UIViewRepresentable {
 
         func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 
-        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { startLocation() }
+        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { updateLocationTracking() }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == BusWeb.host,
@@ -209,12 +209,12 @@ struct BusWeb: UIViewRepresentable {
             }
             if let enabled = data["trackingActive"] as? Bool {
                 tripTracking = enabled
-                location.desiredAccuracy = enabled ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
-                location.distanceFilter = enabled ? kCLDistanceFilterNone : 50
+                updateLocationTracking()
                 return
             }
             if let enabled = data["gpsTracking"] as? Bool {
                 gpsTracking = enabled
+                updateLocationTracking()
                 return
             }
             // 승차역에 도착한 뒤 길 안내가 하차 알림으로 넘어갔어요.
@@ -229,7 +229,7 @@ struct BusWeb: UIViewRepresentable {
                 send("\(boardedDisplayPlace) 도착", summary, id: "bus-0")
                 return
             }
-            if data["stop"] as? Bool == true { cancelSleepAlert(); gpsTracking = false; skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
+            if data["stop"] as? Bool == true { cancelSleepAlert(); tripTracking = false; gpsTracking = false; updateLocationTracking(); setMotion(false); skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
             guard let id = data["key"] as? String, let number = data["number"] as? String,
                   let endpoints = data["endpoints"] as? String, let left = data["left"] as? Int,
                   let json = data["diagram"] as? String,
@@ -727,12 +727,34 @@ struct BusWeb: UIViewRepresentable {
             }
         }
 
-        private func startLocation() {
+        private func updateLocationTracking() {
+            if !tripTracking {
+                if locationRunning { location.stopUpdatingLocation(); locationRunning = false }
+                location.allowsBackgroundLocationUpdates = false
+                location.showsBackgroundLocationIndicator = false
+                return
+            }
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.environment["BUS_DEMO"] != nil { return }
             #endif
-            if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
-            location.startUpdatingLocation()
+            location.desiredAccuracy = gpsTracking ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+            location.distanceFilter = kCLDistanceFilterNone
+            if location.authorizationStatus == .notDetermined {
+                location.requestWhenInUseAuthorization()
+                return
+            }
+            guard location.authorizationStatus == .authorizedWhenInUse || location.authorizationStatus == .authorizedAlways else {
+                if locationRunning { location.stopUpdatingLocation(); locationRunning = false }
+                location.allowsBackgroundLocationUpdates = false
+                location.showsBackgroundLocationIndicator = false
+                return
+            }
+            if !locationRunning {
+                location.allowsBackgroundLocationUpdates = true
+                location.showsBackgroundLocationIndicator = true
+                location.startUpdatingLocation()
+                locationRunning = true
+            }
         }
 
         // 전에 남은 것까지 모두 꺼요. 도착해서 곧 사라질 화면은 그대로 둬요.

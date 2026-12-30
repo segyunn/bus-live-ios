@@ -65,10 +65,10 @@ struct GlassTabBar: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(nav) }
 
-    private static func compactSymbol(_ name: String) -> UIImage? {
+    private static func matchedSymbol(_ name: String) -> UIImage? {
         guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)) else { return nil }
         let canvas = CGSize(width: 25, height: 25)
-        let scale = min(21 / symbol.size.width, 21 / symbol.size.height)
+        let scale = min(22 / symbol.size.width, 22 / symbol.size.height)
         let width = symbol.size.width * scale, height = symbol.size.height * scale
         return UIGraphicsImageRenderer(size: canvas).image { _ in
             symbol.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(x: (25-width)/2, y: (25-height)/2, width: width, height: height))
@@ -78,7 +78,7 @@ struct GlassTabBar: UIViewRepresentable {
     func makeUIView(context: Context) -> UITabBar {
         let bar = UITabBar()
         bar.items = Self.tabs.enumerated().map { index, tab in
-            let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : ["route", "metro", "settings"].contains(tab.name) ? Self.compactSymbol(tab.icon) : UIImage(systemName: tab.icon), tag: index)
+            let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : Self.matchedSymbol(tab.icon), tag: index)
             if let font = UIFont(name: "Pretendard-SemiBold", size: 10) {
                 item.setTitleTextAttributes([.font: font], for: .normal)
                 item.setTitleTextAttributes([.font: font], for: .selected)

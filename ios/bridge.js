@@ -399,6 +399,7 @@
   const subway = document.getElementById('live-subway');
   if (subway) new MutationObserver(snapshot).observe(subway, { childList: true, subtree: true });
   document.addEventListener('bus-alert-settings', snapshot);
+  document.addEventListener('bus-alarm-arrival', snapshot);
   document.addEventListener('bus-alarm-stop', snapshot);
   document.addEventListener('bus-gps-start', snapshot);
 
