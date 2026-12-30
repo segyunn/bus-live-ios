@@ -358,6 +358,10 @@
   }
 
   // 앱이 블루투스 연결 상태를 알려줘요. 안내가 GPS 로 도착을 먼저 알면 앱에도 전해요.
+  // 저장한 재생 조건을 먼저 동기화해 첫 안내부터 적용해요.
+  const sendAudioOutput = () => send({ audioOutput: localStorage.getItem('bus_audio_output') === 'always' ? 'always' : 'bluetooth' });
+  sendAudioOutput();
+  document.addEventListener('bus-audio-output', sendAudioOutput);
   send({ audioRoute: true });
   // 설정 탭에서 고른 안내 목소리를 앱에 알려요.
   const sendVoice = () => send({ voicePick: localStorage.getItem('bus_voice') || 'yuna' });

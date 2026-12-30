@@ -145,6 +145,12 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             #endif
+            if let mode = data["audioOutput"] as? String {
+                alertAudioMode = mode == "always" ? "always" : "bluetooth"
+                stopIfAudioDisallowed()
+                pushRoute()
+                return
+            }
             if data["audioRoute"] != nil { pushRoute(); return }
             if let pick = data["voicePick"] as? String {
                 voicePick = pick
@@ -392,7 +398,7 @@ struct BusWeb: UIViewRepresentable {
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
-                // 휴대폰 스피커로는 소리를 내지 않고 진동만 울려요. 소리는 블루투스로 playAlert 가 내요.
+                // 시스템 알림은 무음/진동, 효과음과 TTS는 선택한 재생 조건에 따라 playAlert에서 내요.
                 content.sound = UNNotificationSound(named: UNNotificationSoundName("silent.caf"))
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
             }
@@ -412,6 +418,7 @@ struct BusWeb: UIViewRepresentable {
         private var activeUtterance: AVSpeechUtterance?
         private var departureAnnounced = false
         private var voicePick = "yuna"
+        private var alertAudioMode = "bluetooth"
 
         private var bluetooth: Bool {
             AVAudioSession.sharedInstance().currentRoute.outputs.contains {
@@ -419,14 +426,22 @@ struct BusWeb: UIViewRepresentable {
             }
         }
 
+        private var audioAllowed: Bool { alertAudioMode == "always" || bluetooth }
+
+        private func stopIfAudioDisallowed() {
+            if !audioAllowed, player != nil || speech.isSpeaking || pendingSpeech != nil || activeUtterance != nil || !speechQueue.isEmpty {
+                stopSound()
+            }
+        }
+
         private func pushRoute() {
-            web?.evaluateJavaScript("window.__busBluetooth = \(bluetooth); window.paintAlertSound && paintAlertSound()")
+            web?.evaluateJavaScript("window.__busBluetooth = \(bluetooth); window.__busAudioAllowed = \(audioAllowed); window.__busAudioMode = '\(alertAudioMode)'; window.paintAlertSound && paintAlertSound(); window.renderAudioOutputButtons && renderAudioOutputButtons()")
         }
 
         @objc func audioRouteChanged() {
             DispatchQueue.main.async {
-                // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
-                if !self.bluetooth, self.player != nil || self.speech.isSpeaking || self.pendingSpeech != nil || !self.speechQueue.isEmpty { self.stopSound() }
+                // 블루투스 전용일 때만 연결이 끊기면 재생을 중단해요.
+                self.stopIfAudioDisallowed()
                 self.pushRoute()
                 self.pushVoices()
             }
@@ -520,9 +535,9 @@ struct BusWeb: UIViewRepresentable {
             web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora), siri: \(siriVoice() != nil)}; window.renderSettings && renderSettings()")
         }
 
-        // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
+        // 설정에서 고른 재생 조건에 맞을 때 「솔!」 효과음 뒤에 안내를 읽어요.
         private func playAlert(_ text: String) {
-            guard bluetooth else { return }
+            guard audioAllowed else { return }
             if player != nil || pendingSpeech != nil || activeUtterance != nil {
                 if speechQueue.last != text { speechQueue.append(text) }
                 return
@@ -533,12 +548,13 @@ struct BusWeb: UIViewRepresentable {
         private func beginAlert(_ text: String) {
             audioRelease?.cancel()
             audioRelease = nil
-            guard bluetooth else { stopSound(); return }
+            guard audioAllowed else { stopSound(); return }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, options: [.duckOthers])
                 try session.setActive(true)
             } catch { speechQueue.removeAll(); releaseAudio(); return }
+            guard audioAllowed else { stopSound(); return }
             pendingSpeech = text
             if let url = Bundle.main.url(forResource: "ding", withExtension: "m4a"),
                let ding = try? AVAudioPlayer(contentsOf: url) {
@@ -567,7 +583,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private func speak() {
-            guard let text = pendingSpeech, bluetooth else { stopSound(); return }
+            guard let text = pendingSpeech, audioAllowed else { stopSound(); return }
             pendingSpeech = nil
             // 버스 번호는 숫자마다 끊어 읽고, 정류장 이름의 점은 공백으로 읽어요.
             // 푸시에는 4-1 표기를 유지하고 음성 안내에서만 4다시1로 읽어요.
