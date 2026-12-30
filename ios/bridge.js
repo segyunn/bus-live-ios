@@ -149,7 +149,7 @@
   function reportNav() {
     const board = document.getElementById('nav-tab-board');
     if (!board) return;
-    const nav = ['board', 'nav', 'metro']
+    const nav = ['board', 'nav', 'metro', 'settings']
       .find(name => document.getElementById('nav-tab-' + name)?.classList.contains('active')) || 'route';
     // 팝업이나 글자 입력 중에는 메뉴가 가리지 않게 숨겨요.
     const covered = !!document.querySelector('dialog[open], .modal-backdrop:not(.hidden)')
@@ -158,7 +158,7 @@
     const back = !!button && !button.disabled && !covered;
     document.documentElement.classList.toggle('bus-covered', covered);
     // 초기화 버튼은 화면에 고정하면 지도 버튼을 가려서, 맨 위에 있을 때만 띄워요.
-    const reset = !covered && window.scrollY < 12 && !!document.getElementById('app-reset');
+    const reset = nav !== 'settings' && !covered && window.scrollY < 12 && !!document.getElementById('app-reset');
     const next = [nav, covered, back, reset].join();
     if (next === lastNav) return;
     lastNav = next;
@@ -232,6 +232,11 @@
 
   // 앱이 블루투스 연결 상태를 알려줘요. 안내가 GPS 로 도착을 먼저 알면 앱에도 전해요.
   send({ audioRoute: true });
+  // 설정 탭에서 고른 안내 목소리를 앱에 알려요.
+  const sendVoice = () => send({ voicePick: localStorage.getItem('bus_voice') === 'sora' ? 'sora' : 'yuna' });
+  sendVoice();
+  document.addEventListener('bus-voice', sendVoice);
+  document.addEventListener('bus-voice-preview', () => send({ voicePreview: true }));
   document.addEventListener('bus-arrived', event => send({ arrived: true, sound: soundOn(), ...event.detail }));
   document.addEventListener('bus-boarded', () => { snapshot(); send({ boarded: true, sound: soundOn() }); });
   setInterval(snapshot, 1000);

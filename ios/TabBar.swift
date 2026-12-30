@@ -33,7 +33,8 @@ struct GlassTabBar: UIViewRepresentable {
         (name: "nav", title: "길찾기", icon: "location.north.circle.fill"),
         (name: "board", title: "승차 알림", icon: "figure.wave"),
         (name: "route", title: "하차 알림", icon: "bus.fill"),
-        (name: "metro", title: "지하철", icon: "tram.fill")
+        (name: "metro", title: "지하철", icon: "tram.fill"),
+        (name: "settings", title: "설정", icon: "gearshape.fill")
     ]
     @ObservedObject var nav: Nav
 

@@ -139,6 +139,12 @@ struct BusWeb: UIViewRepresentable {
             }
             #endif
             if data["audioRoute"] != nil { pushRoute(); return }
+            if let pick = data["voicePick"] as? String {
+                voicePick = pick
+                pushVoices()
+                return
+            }
+            if data["voicePreview"] != nil { playAlert("천호역까지 한 개 역 남았습니다. 하차 준비를 하세요."); return }
             if data["arrived"] as? Bool == true {
                 guard key != nil, alerts.shouldNotify(left: 0, steps: [], stale: false) else { return }
                 let body = data["body"] as? String ?? ""
@@ -340,6 +346,7 @@ struct BusWeb: UIViewRepresentable {
         private var player: AVAudioPlayer?
         private let speech = AVSpeechSynthesizer()
         private var pendingSpeech: String?
+        private var voicePick = "yuna"
 
         private var bluetooth: Bool {
             AVAudioSession.sharedInstance().currentRoute.outputs.contains {
@@ -356,6 +363,7 @@ struct BusWeb: UIViewRepresentable {
                 // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
                 if !self.bluetooth, self.player != nil || self.speech.isSpeaking { self.stopSound() }
                 self.pushRoute()
+                self.pushVoices()
             }
         }
 
@@ -373,23 +381,37 @@ struct BusWeb: UIViewRepresentable {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
-            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
+            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : left == 4 ? "네" : left == 5 ? "다섯" : "\(left)"
             var text = "\(place(name))까지 \(count) \(rail ? "개 역" : "정류장") 남았습니다."
             if left == 1 { text += boarding ? " 승차 준비를 하세요." : " 하차 준비를 하세요." }
             return text
         }
 
-        // 유나 프리미엄 → 시리 음성 2 → 유나 향상됨 → 유나 기본 → 기본 한국어 순서예요.
-        // 시리 음성은 iOS 가 다른 앱에 내주지 않으면 건너뛰어요.
+        private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {
+            AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == "ko-KR" && ($0.name.contains(english) || $0.name.contains(korean) || $0.identifier.contains(english))
+            }
+        }
+
+        // 설정 탭에서 고른 목소리. 유나는 프리미엄, 소라는 고품질을 먼저 찾고 없으면 다음 품질로 넘어가요.
         private func koreanVoice() -> AVSpeechSynthesisVoice? {
-            let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "ko-KR" }
-            let yuna = voices.filter { $0.name.contains("Yuna") || $0.name.contains("유나") || $0.identifier.contains("Yuna") }
-            let siri = voices.first { $0.identifier.lowercased().contains("siri") && $0.name.contains("2") }
-            return yuna.first { $0.quality == .premium }
-                ?? siri
+            let yuna = voices("Yuna", "유나")
+            let fallback = yuna.first { $0.quality == .premium }
                 ?? yuna.first { $0.quality == .enhanced }
                 ?? yuna.first
                 ?? AVSpeechSynthesisVoice(language: "ko-KR")
+            guard voicePick == "sora" else { return fallback }
+            let sora = voices("Sora", "소라")
+            return sora.first { $0.quality == .enhanced }
+                ?? sora.first { $0.quality == .premium }
+                ?? sora.first
+                ?? fallback
+        }
+
+        private func pushVoices() {
+            let yuna = voices("Yuna", "유나").contains { $0.quality == .premium }
+            let sora = voices("Sora", "소라").contains { $0.quality != .default }
+            web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora)}; window.renderSettings && renderSettings()")
         }
 
         // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
