@@ -232,6 +232,10 @@
     const fastData = window.LIVBUS_METRO_FAST;
     const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
     const boarding = state.alarmMode === 'BOARD';
+    // 내리는 문은 목표역과 해당 진행 방향이 정확히 일치하는 자료가 있을 때만 전달.
+    const targetFrom = state.stations.find(s => s.ord === state.targetOrd - 1)?.name || '';
+    const side = rail && !boarding ? fastData?.doorSide?.(state.routeObj?.raw_no, targetName, targetFrom, targetToward) : '';
+    const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
     const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
     let fastTransfer = '';
     if (rail && !boarding && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
@@ -265,6 +269,7 @@
       moving,
       fastExit: fastTransfer ? "" : fastExit,
       fastTransfer,
+      doorSide,
       arrivalBody,
       transferNotice,
       diagram: JSON.stringify(diagram) });

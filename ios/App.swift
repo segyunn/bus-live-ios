@@ -212,6 +212,8 @@ struct BusWeb: UIViewRepresentable {
             }
             let target = data["target"] as? String ?? ""
             let boarding = data["boarding"] as? Bool == true
+            let rawDoorSide = data["doorSide"] as? String
+            let doorSide = rail && !boarding && (rawDoorSide == "왼쪽" || rawDoorSide == "오른쪽") ? rawDoorSide : nil
             let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
             let timestamp = data["checkedAt"] as? Double ?? 0
             let checkedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp / 1000) : Date()
@@ -229,7 +231,7 @@ struct BusWeb: UIViewRepresentable {
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
                 var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
-                                    doorSide: data["doorSide"] as? String,
+                                    doorSide: doorSide,
                                     fastExit: data["fastExit"] as? String,
                                     fastTransfer: data["fastTransfer"] as? String)
                 if !boarding, left == 0, let arrival = data["arrivalBody"] as? String, !arrival.isEmpty { body = arrival }
@@ -264,6 +266,7 @@ struct BusWeb: UIViewRepresentable {
             if !live, activity != nil { endActivities() }
             var next = Trip.ContentState(left: left, eta: data["eta"] as? String ?? "", status: data["status"] as? String ?? "",
                                          target: target, diagram: diagram, tick: tick, checkedAt: checkedAt, stale: stale)
+            next.doorSide = doorSide
             next.alternate = lastContent?.alternate ?? false
             if left == 0, !boardNext {
                 islandRotation?.cancel()

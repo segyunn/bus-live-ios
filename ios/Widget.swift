@@ -71,7 +71,7 @@ import WidgetKit
     private func isStale(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left > 0 && (context.isStale || context.state.stale == true)
     }
-    // 1개 전부터는 시간 없이 "곧 도착"만 보여줘요.
+    // 1개 전부터는 남은 시간 대신 확인된 내리는 문 방향을 보여줘요.
     private func detail(_ context: ActivityViewContext<Trip>) -> String {
         let state = context.state
         if isStale(context) {
@@ -81,7 +81,13 @@ import WidgetKit
             formatter.dateFormat = "HH:mm:ss"
             return "마지막 확인 \(formatter.string(from: at))"
         }
-        if state.left <= 1 { return "" }
+        if state.left <= 1 {
+            if context.attributes.rail == true, state.diagram.boarding == false,
+               let side = state.doorSide, side == "왼쪽" || side == "오른쪽" {
+                return "내리는 문 " + side
+            }
+            return ""
+        }
         return state.eta.isEmpty ? "시간 정보 없음" : state.eta
     }
 }
