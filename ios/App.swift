@@ -95,6 +95,7 @@ struct BusWeb: UIViewRepresentable {
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
         private var gpsTracking = false
+        private var tripTracking = false
         private var rail = false
 
         private let nav: Nav
@@ -108,7 +109,8 @@ struct BusWeb: UIViewRepresentable {
             for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged), name: name, object: nil)
             }
-            location.desiredAccuracy = kCLLocationAccuracyBest
+            location.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            location.distanceFilter = 50
             location.pausesLocationUpdatesAutomatically = false
             location.allowsBackgroundLocationUpdates = true
             location.showsBackgroundLocationIndicator = true
@@ -117,7 +119,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-            guard gpsTracking || UIApplication.shared.applicationState == .background,
+            guard tripTracking && (gpsTracking || UIApplication.shared.applicationState == .background),
                   let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
             let here = fix.coordinate
             web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
@@ -165,6 +167,12 @@ struct BusWeb: UIViewRepresentable {
             }
             if let enabled = data["motion"] as? Bool {
                 setMotion(enabled)
+                return
+            }
+            if let enabled = data["trackingActive"] as? Bool {
+                tripTracking = enabled
+                location.desiredAccuracy = enabled ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+                location.distanceFilter = enabled ? kCLDistanceFilterNone : 50
                 return
             }
             if let enabled = data["gpsTracking"] as? Bool {
@@ -220,10 +228,14 @@ struct BusWeb: UIViewRepresentable {
                 let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
-                let body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
+                var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
                                     doorSide: data["doorSide"] as? String,
                                     fastExit: data["fastExit"] as? String,
                                     fastTransfer: data["fastTransfer"] as? String)
+                if !boarding, left == 0, let arrival = data["arrivalBody"] as? String, !arrival.isEmpty { body = arrival }
+                if !boarding, departureNotice, let transfer = data["transferNotice"] as? String, !transfer.isEmpty {
+                    body += " 이번 \(rail ? "역" : "정류장")에서 " + transfer
+                }
                 if boarding, left == 0 { boardedPlace = arrivalPlace(target) }
                 let announce: () -> Void = { [weak self] in
                     guard let self else { return }
@@ -354,6 +366,8 @@ struct BusWeb: UIViewRepresentable {
         private var player: AVAudioPlayer?
         private let speech = AVSpeechSynthesizer()
         private var pendingSpeech: String?
+        private var speechQueue: [String] = []
+        private var audioRelease: DispatchWorkItem?
         private var activeUtterance: AVSpeechUtterance?
         private var departureAnnounced = false
         private var voicePick = "yuna"
@@ -371,7 +385,7 @@ struct BusWeb: UIViewRepresentable {
         @objc func audioRouteChanged() {
             DispatchQueue.main.async {
                 // 연결이 끊기면 휴대폰 스피커로 넘어가지 않게 바로 멈춰요.
-                if !self.bluetooth, self.player != nil || self.speech.isSpeaking { self.stopSound() }
+                if !self.bluetooth, self.player != nil || self.speech.isSpeaking || self.pendingSpeech != nil || !self.speechQueue.isEmpty { self.stopSound() }
                 self.pushRoute()
                 self.pushVoices()
             }
@@ -461,17 +475,22 @@ struct BusWeb: UIViewRepresentable {
         // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
         private func playAlert(_ text: String) {
             guard bluetooth else { return }
-            // 앞 안내는 바로 멈추고 새 안내를 해요.
-            player?.stop()
-            player = nil
-            pendingSpeech = nil
-            activeUtterance = nil
-            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+            if player != nil || pendingSpeech != nil || activeUtterance != nil {
+                if speechQueue.last != text { speechQueue.append(text) }
+                return
+            }
+            beginAlert(text)
+        }
+
+        private func beginAlert(_ text: String) {
+            audioRelease?.cancel()
+            audioRelease = nil
+            guard bluetooth else { stopSound(); return }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, options: [.duckOthers])
                 try session.setActive(true)
-            } catch { releaseAudio(); return }
+            } catch { speechQueue.removeAll(); releaseAudio(); return }
             pendingSpeech = text
             if let url = Bundle.main.url(forResource: "ding", withExtension: "m4a"),
                let ding = try? AVAudioPlayer(contentsOf: url) {
@@ -521,6 +540,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private func stopSound() {
+            speechQueue.removeAll()
             player?.stop()
             player = nil
             pendingSpeech = nil
@@ -530,8 +550,18 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 줄였던 음악 소리를 다시 키워요.
-        private func releaseAudio() {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        private func releaseAudio(_ attempt: Int = 0) {
+            audioRelease?.cancel()
+            audioRelease = nil
+            guard player == nil, pendingSpeech == nil, activeUtterance == nil else { return }
+            do {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            } catch {
+                guard attempt < 3 else { return }
+                let work = DispatchWorkItem { [weak self] in self?.releaseAudio(attempt + 1) }
+                audioRelease = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25 * Double(attempt + 1), execute: work)
+            }
         }
 
         func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
@@ -550,7 +580,10 @@ struct BusWeb: UIViewRepresentable {
             // 이전 안내의 종료 콜백이 새 안내의 세션을 해제하지 않게 해요.
             guard activeUtterance === utterance else { return }
             activeUtterance = nil
-            if player == nil, pendingSpeech == nil { releaseAudio() }
+            if player == nil, pendingSpeech == nil {
+                if !speechQueue.isEmpty { beginAlert(speechQueue.removeFirst()) }
+                else { releaseAudio() }
+            }
         }
 
         func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
