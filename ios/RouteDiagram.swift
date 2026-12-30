@@ -271,21 +271,29 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 긴 이름은 두 줄로 나누고, 긴 줄이 칸에 들어가게 글씨를 줄여요(가장 작게 7).
+    // 긴 이름은 전부 보이게 두 줄, 모자라면 세 줄로 나누고 글씨를 칸에 맞춰요(가장 작게 6.5).
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
-        let lines = nameLines(node.name)
+        var lines = nameLines(node.name)
         let strong = node.style == "bold" || node.style == "alert"
         let base: CGFloat = density == .island ? 9 : 9.5
         let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, base, nil)
-        let widest = lines.map { line -> CGFloat in
+        func measure(_ line: String) -> CGFloat {
             let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
             return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
-        }.max() ?? 0
-        let size = widest > width ? max(7, base * width / widest * 0.98) : base
-        return VStack(spacing: 0) {
+        }
+        func fitted() -> CGFloat {
+            let widest = lines.map(measure).max() ?? 0
+            return widest > width ? base * width / widest * 0.98 : base
+        }
+        if fitted() < 7.5, let i = lines.indices.max(by: { measure(lines[$0]) < measure(lines[$1]) }), lines[i].count >= 8 {
+            let letters = Array(lines[i]), half = (letters.count + 1) / 2
+            lines.replaceSubrange(i...i, with: [String(letters[..<half]), String(letters[half...])])
+        }
+        let size = max(6.5, fitted())
+        return VStack(spacing: lines.count > 2 ? -1 : 0) {
             ForEach(lines.indices, id: \.self) { i in
-                // 「…후문」처럼 끝 글자로 구별하는 정류장이 있어, 아랫줄은 가운데를 줄여요.
-                Text(lines[i]).lineLimit(1).truncationMode(i == lines.count - 1 ? .middle : .tail)
+                // 그래도 넘치는 아주 긴 이름은 「후문」 같은 끝 글자를 남겨요.
+                Text(lines[i]).lineLimit(1).truncationMode(.middle)
             }
         }
         .font(.app(size, strong ? .heavy : .medium))
@@ -457,19 +465,20 @@ private func dotRange(_ name: String) -> Range<String.Index>? {
     name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 글씨를 줄이고, 그래도 길면 이름 가운데를 줄여 끝(후문 등)은 남겨요.
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 두 줄로 바꿔 전체 이름을 보여줘요.
 struct StatusRow: View {
     var status, target: String
     var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
 
-    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?) -> some View {
+    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?, small: Bool = false) -> some View {
+        let side: CGFloat = small ? 10 : compact ? 12 : 13
         ForEach(Array((items ?? []).enumerated()), id: \.offset) { _, mark in
             Text(mark.name)
-                .font(.app(compact ? 8 : 9, .bold))
+                .font(.app(small ? 7 : compact ? 8 : 9, .bold))
                 .foregroundColor(Color(hex: mark.ink))
                 .padding(.horizontal, 2)
-                .frame(minWidth: compact ? 12 : 13, minHeight: compact ? 12 : 13)
+                .frame(minWidth: side, minHeight: side)
                 .background(Color(hex: mark.color), in: Capsule())
                 .fixedSize()
         }
@@ -487,23 +496,50 @@ struct StatusRow: View {
         return (name, tail)
     }
 
-    var body: some View {
+    private var oneLine: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                Text(parts.name).truncationMode(.middle)
+                Text(parts.name)
                 badges(diagram.statusTransfers)
-                if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
+                if !parts.tail.isEmpty { Text(parts.tail) }
             }
             Spacer(minLength: 0)
             HStack(spacing: 2) {
-                Text(target).multilineTextAlignment(.trailing).truncationMode(.middle)
+                Text(target)
                 badges(diagram.targetTransfers)
-                if !target.isEmpty { Text("까지").fixedSize() }
+                if !target.isEmpty { Text("까지") }
             }
         }
+    }
+
+    // 긴 이름은 윗줄에 전체 이름, 아랫줄에 「로 이동 중」·「까지」를 둬요.
+    private var twoLines: some View {
+        HStack(spacing: 8) {
+            stacked(parts.name, diagram.statusTransfers, parts.tail, .leading)
+            stacked(target, diagram.targetTransfers, target.isEmpty ? "" : "까지", .trailing)
+        }
+        .font(.app(8.5, .bold))
+    }
+
+    private func stacked(_ name: String, _ marks: [RouteDiagram.Transfer]?, _ tail: String, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: -1) {
+            Text(name).truncationMode(.middle).minimumScaleFactor(0.7)
+            HStack(spacing: 2) {
+                badges(marks, small: true)
+                Text(tail).foregroundColor(.white.opacity(0.75))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .center))
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            oneLine
+            twoLines
+        }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
-        .lineLimit(1).minimumScaleFactor(0.65)
-        .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
+        .lineLimit(1)
+        .padding(.horizontal, 8)
         .frame(minHeight: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
         .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
