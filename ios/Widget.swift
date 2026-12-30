@@ -20,10 +20,10 @@ import WidgetKit
                         HStack(spacing: 4) {
                             Image(systemName: context.attributes.icon)
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(Color(hex: context.state.diagram.line))
+                                .foregroundColor(Color.liveRoute(context.state.diagram.line))
                                 .fixedSize()
                                 .accessibilityHidden(true)
-                            RouteNumber(number: context.attributes.number, color: Color(hex: context.state.diagram.line),
+                            RouteNumber(number: context.attributes.number, color: Color.liveRoute(context.state.diagram.line),
                                         size: IslandLayout.routeSize(context.attributes.number, rail: context.attributes.rail == true),
                                         unit: context.attributes.unit, fitScale: context.attributes.rail == true ? 0.35 : 0.6)
                                 .layoutPriority(context.attributes.rail == true ? 1 : 0)
@@ -41,7 +41,7 @@ import WidgetKit
                 }
             } compactLeading: {
                 CompactBusInformation(number: context.attributes.shortNumber, count: compactCount(context),
-                                      color: Color(hex: context.state.diagram.line), alternate: false,
+                                      color: Color.liveRoute(context.state.diagram.line), alternate: false,
                                       rail: context.attributes.rail == true)
             } compactTrailing: {
                 let side = compactDoorSide(context)
@@ -49,18 +49,18 @@ import WidgetKit
                     .accessibilityLabel(side.map { "내리는 문 " + $0 } ?? compactCount(context))
             } minimal: {
                 CompactBusInformation(number: nil, count: compactCount(context),
-                                      color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true,
+                                      color: Color.liveRoute(context.state.diagram.line), alternate: context.state.alternate == true,
                                       countColor: countColor(context), rail: context.attributes.rail == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
-            .keylineTint(Color(hex: context.state.diagram.line))
+            .keylineTint(Color.liveRoute(context.state.diagram.line))
         }
     }
     private func header(_ context: ActivityViewContext<Trip>) -> RouteHeader {
         let count = count(context)
         return RouteHeader(number: context.attributes.number, endpoints: context.attributes.endpoints,
                            highlight: count.highlight, rest: count.rest, detail: detail(context),
-                           numberColor: Color(hex: context.state.diagram.line), unit: context.attributes.unit,
+                           numberColor: Color.liveRoute(context.state.diagram.line), unit: context.attributes.unit,
                            guidance: context.state.diagram.guidance ?? "")
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
