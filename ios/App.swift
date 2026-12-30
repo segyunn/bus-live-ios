@@ -381,7 +381,7 @@ struct BusWeb: UIViewRepresentable {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
-            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : left == 4 ? "네" : left == 5 ? "다섯" : "\(left)"
+            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
             var text = "\(place(name))까지 \(count) \(rail ? "개 역" : "정류장") 남았습니다."
             if left == 1 { text += boarding ? " 승차 준비를 하세요." : " 하차 준비를 하세요." }
             return text
@@ -393,6 +393,17 @@ struct BusWeb: UIViewRepresentable {
             }
         }
 
+        // 시리 음성은 iOS 가 앱에 내주지 않을 수 있어요. 목록에 없으면 알려진 식별자도 찾아봐요.
+        private func siriVoice() -> AVSpeechSynthesisVoice? {
+            let listed = AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == "ko-KR" && $0.identifier.lowercased().contains("siri")
+            }
+            return listed.first { $0.name.contains("2") }
+                ?? listed.first
+                ?? ["com.apple.ttsbundle.siri_female_ko-KR_compact", "com.apple.ttsbundle.siri_male_ko-KR_compact"]
+                    .compactMap { AVSpeechSynthesisVoice(identifier: $0) }.first
+        }
+
         // 설정 탭에서 고른 목소리. 유나는 프리미엄, 소라는 고품질을 먼저 찾고 없으면 다음 품질로 넘어가요.
         private func koreanVoice() -> AVSpeechSynthesisVoice? {
             let yuna = voices("Yuna", "유나")
@@ -400,6 +411,7 @@ struct BusWeb: UIViewRepresentable {
                 ?? yuna.first { $0.quality == .enhanced }
                 ?? yuna.first
                 ?? AVSpeechSynthesisVoice(language: "ko-KR")
+            if voicePick == "siri" { return siriVoice() ?? fallback }
             guard voicePick == "sora" else { return fallback }
             let sora = voices("Sora", "소라")
             return sora.first { $0.quality == .enhanced }
@@ -411,7 +423,7 @@ struct BusWeb: UIViewRepresentable {
         private func pushVoices() {
             let yuna = voices("Yuna", "유나").contains { $0.quality == .premium }
             let sora = voices("Sora", "소라").contains { $0.quality != .default }
-            web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora)}; window.renderSettings && renderSettings()")
+            web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora), siri: \(siriVoice() != nil)}; window.renderSettings && renderSettings()")
         }
 
         // 블루투스로 듣고 있을 때만 「솔!」 효과음 뒤에 안내를 읽어요.
