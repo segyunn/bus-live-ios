@@ -1,6 +1,7 @@
 import ActivityKit
 import AVFoundation
 import CoreLocation
+import CoreMotion
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -81,6 +82,8 @@ struct BusWeb: UIViewRepresentable {
     final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate {
         weak var web: WKWebView?
         private let location = CLLocationManager()
+        private let motion = CMMotionManager()
+        private var motionSamples: [(x: Double, y: Double, size: Double)] = []
         private var tick = 0
         private var activity: Activity<Trip>? = Activity<Trip>.activities.first
         private var key: String?
@@ -150,6 +153,10 @@ struct BusWeb: UIViewRepresentable {
             if let kind = data["haptic"] as? String {
                 if kind == "success" { UINotificationFeedbackGenerator().notificationOccurred(.success) }
                 else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                return
+            }
+            if let enabled = data["motion"] as? Bool {
+                setMotion(enabled)
                 return
             }
             if let enabled = data["gpsTracking"] as? Bool {
@@ -370,6 +377,33 @@ struct BusWeb: UIViewRepresentable {
             boardingArrived = false
             pendingArrival?.cancel()
             pendingArrival = nil
+        }
+
+        // 지하철 하차 알림 중에만 가속도를 읽어, 1초 평균을 웹(motion.js)에 보내요.
+        private func setMotion(_ enabled: Bool) {
+            guard enabled, motion.isDeviceMotionAvailable else {
+                motion.stopDeviceMotionUpdates()
+                motionSamples = []
+                return
+            }
+            guard !motion.isDeviceMotionActive else { return }
+            motion.deviceMotionUpdateInterval = 0.1
+            motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] data, _ in
+                guard let self, let data else { return }
+                let a = data.userAcceleration, r = data.attitude.rotationMatrix
+                // 휴대폰 기준 가속도를 바닥 기준으로 돌려 수평 성분만 남겨요.
+                self.motionSamples.append((r.m11 * a.x + r.m21 * a.y + r.m31 * a.z,
+                                           r.m12 * a.x + r.m22 * a.y + r.m32 * a.z,
+                                           (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()))
+                guard self.motionSamples.count >= 10 else { return }
+                let count = Double(self.motionSamples.count)
+                let x = self.motionSamples.reduce(0.0) { $0 + $1.x } / count
+                let y = self.motionSamples.reduce(0.0) { $0 + $1.y } / count
+                let mean = self.motionSamples.reduce(0.0) { $0 + $1.size } / count
+                let shake = (self.motionSamples.reduce(0.0) { $0 + ($1.size - mean) * ($1.size - mean) } / count).squareRoot()
+                self.motionSamples = []
+                self.web?.evaluateJavaScript("window.__busMotion && window.__busMotion(\(x), \(y), \(shake), \(Date().timeIntervalSince1970 * 1000))")
+            }
         }
 
         private func startLocation() {

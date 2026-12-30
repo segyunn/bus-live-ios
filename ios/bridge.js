@@ -1,6 +1,7 @@
 (() => {
   if (location.hostname !== 'chltmddbsbus.vercel.app') return;
   let wasTracking = false, wasGps = false;
+  let wasMotion = false;
   const send = value => window.webkit.messageHandlers.busLive.postMessage(value);
   const percent = value => (parseFloat(value) || 0) / 100;
 
@@ -179,6 +180,10 @@
     const gps = tracking && state.trackMode === 'GPS';
     if (gps !== wasGps) send({ gpsTracking: gps });
     wasGps = gps;
+    // 지하철 하차 알림 중에만 가속도 센서를 켜요.
+    const motion = Boolean(window.MotionFix?.wanted());
+    if (motion !== wasMotion) send({ motion });
+    wasMotion = motion;
     if (tracking && !wasTracking) send({ haptic: 'success' });
     if (!tracking && wasTracking) send({ stop: true });
     wasTracking = tracking;
