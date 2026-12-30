@@ -198,12 +198,13 @@
     const statusName = moving ? next : currentStation?.name || found.name;
     const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
     const status = statusName + statusTail;
+    diagram.statusName = statusName;
+    diagram.statusTail = statusTail;
+    diagram.boarding = state.alarmMode === 'BOARD';
     if (isRail() && typeof metroTransferLabels === 'function') {
       const marks = station => metroTransferLabels(station?.sid, state.routeObj.raw_no).map(({line,short}) => ({
         name: short, color: metroColor(line), ink: metroInk(metroColor(line))
       }));
-      diagram.statusName = statusName;
-      diagram.statusTail = statusTail;
       diagram.statusTransfers = marks(moving ? nextStation : currentStation);
       diagram.targetTransfers = marks(targetStation);
     }

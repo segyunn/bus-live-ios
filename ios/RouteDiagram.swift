@@ -19,6 +19,7 @@ struct RouteDiagram: Codable, Hashable {
     var terminalGrayStart: Double? = nil
     struct Transfer: Codable, Hashable { var name, color, ink: String }
     var displayTarget: String? = nil
+    var boarding: Bool? = nil
     var statusName: String? = nil
     var statusTail: String? = nil
     var statusTransfers: [Transfer]? = nil
@@ -148,12 +149,13 @@ struct LockActivityCard: View {
     var tick = 0
     var status, target: String
     var allowWave = true
+    var alternate = false
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
             RouteCard(diagram: diagram, tick: tick, allowWave: allowWave)
-            StatusRow(status: status, target: target, diagram: diagram)
+            StatusRow(status: status, target: target, diagram: diagram, alternate: alternate)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -197,13 +199,14 @@ struct ExpandedIslandDetails: View {
     var diagram: RouteDiagram
     var tick = 0
     var allowWave = true
+    var alternate = false
 
     var body: some View {
         VStack(spacing: 0) {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
-            StatusRow(status: status, target: target, diagram: diagram, compact: true).padding(.horizontal, 16)
+            StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
         }
     }
 }
@@ -289,7 +292,8 @@ struct RouteCard: View {
             let letters = Array(lines[i]), half = (letters.count + 1) / 2
             lines.replaceSubrange(i...i, with: [String(letters[..<half]), String(letters[half...])])
         }
-        let size = max(6.5, fitted())
+        // 세 줄도 두 줄 자리(22pt) 안에 들어가게 해서 칸 높이와 아래 줄은 그대로예요.
+        let size = min(lines.count > 2 ? 6.8 : base, max(6.5, fitted()))
         return VStack(spacing: lines.count > 2 ? -1 : 0) {
             ForEach(lines.indices, id: \.self) { i in
                 // 그래도 넘치는 아주 긴 이름은 「후문」 같은 끝 글자를 남겨요.
@@ -465,17 +469,18 @@ private func dotRange(_ name: String) -> Range<String.Index>? {
     name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 두 줄로 바꿔 전체 이름을 보여줘요.
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 둘을 번갈아 보여줘요.
 struct StatusRow: View {
     var status, target: String
     var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
+    var alternate = false
 
-    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?, small: Bool = false) -> some View {
-        let side: CGFloat = small ? 10 : compact ? 12 : 13
+    @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?) -> some View {
+        let side: CGFloat = compact ? 12 : 13
         ForEach(Array((items ?? []).enumerated()), id: \.offset) { _, mark in
             Text(mark.name)
-                .font(.app(small ? 7 : compact ? 8 : 9, .bold))
+                .font(.app(compact ? 8 : 9, .bold))
                 .foregroundColor(Color(hex: mark.ink))
                 .padding(.horizontal, 2)
                 .frame(minWidth: side, minHeight: side)
@@ -507,35 +512,33 @@ struct StatusRow: View {
             HStack(spacing: 2) {
                 Text(target)
                 badges(diagram.targetTransfers)
-                if !target.isEmpty { Text("까지") }
+                if !target.isEmpty { Text(action).padding(.leading, 2) }
             }
         }
     }
 
-    // 긴 이름은 윗줄에 전체 이름, 아랫줄에 「로 이동 중」·「까지」를 둬요.
-    private var twoLines: some View {
-        HStack(spacing: 8) {
-            stacked(parts.name, diagram.statusTransfers, parts.tail, .leading)
-            stacked(target, diagram.targetTransfers, target.isEmpty ? "" : "까지", .trailing)
-        }
-        .font(.app(8.5, .bold))
-    }
-
-    private func stacked(_ name: String, _ marks: [RouteDiagram.Transfer]?, _ tail: String, _ side: HorizontalAlignment) -> some View {
-        VStack(alignment: side, spacing: -1) {
-            Text(name).truncationMode(.middle).minimumScaleFactor(0.7)
-            HStack(spacing: 2) {
-                badges(marks, small: true)
-                Text(tail).foregroundColor(.white.opacity(0.75))
+    // 긴 이름이 있으면 지금 상태와 목표를 3초마다 번갈아 한 줄 전체에 보여줘요.
+    private var oneAtATime: some View {
+        HStack(spacing: 2) {
+            if alternate && !target.isEmpty {
+                Text(target).truncationMode(.middle).minimumScaleFactor(0.7)
+                badges(diagram.targetTransfers)
+                Text(action).padding(.leading, 2).fixedSize()
+            } else {
+                Text(parts.name).truncationMode(.middle).minimumScaleFactor(0.7)
+                badges(diagram.statusTransfers)
+                if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
             }
         }
-        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .center))
+        .frame(maxWidth: .infinity)
     }
+
+    private var action: String { diagram.boarding == true ? "승차" : "하차" }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             oneLine
-            twoLines
+            oneAtATime
         }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
         .lineLimit(1)
