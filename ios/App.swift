@@ -268,13 +268,13 @@ struct BusWeb: UIViewRepresentable {
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
                     || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
-            var moving = next
-            moving.tick = tick
-            let content = ActivityContent(state: moving, staleDate: stale ? Date() : expires)
+            var activityState = next
+            activityState.tick = tick
+            let content = ActivityContent(state: activityState, staleDate: stale ? Date() : expires)
             if let activity { Task { await activity.update(content) } }
             else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints, rail: rail), content: content, pushType: nil) }
             if activity != nil {
-                lastContent = moving
+                lastContent = activityState
                 startIslandRotation()
             }
             updated = Date()
@@ -481,6 +481,22 @@ struct BusWeb: UIViewRepresentable {
                 player = nil
             }
             speak()
+        }
+
+        // 버스 노선 번호는 숫자를 한 자리씩 읽고 0은 공으로 발음해요.
+        private func pronounceBusNumbers(_ text: String) -> String {
+            let digits = ["공", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+            guard let regex = try? NSRegularExpression(pattern: #"\d{2,4}(?=번)"#) else { return text }
+            let source = text as NSString
+            var result = text
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+                let number = source.substring(with: match.range)
+                let spoken = number.compactMap { $0.wholeNumberValue }.map { digits[$0] }.joined(separator: ", ")
+                if let range = Range(match.range, in: result) {
+                    result.replaceSubrange(range, with: spoken)
+                }
+            }
+            return result
         }
 
         private func speak() {
