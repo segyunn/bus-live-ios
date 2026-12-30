@@ -399,14 +399,14 @@ struct BusWeb: UIViewRepresentable {
             if left == 1, moving {
                 if rail {
                     var text = "이번 역은 \(place(name))입니다."
+                    // 승차할 열차의 접근 안내에는 하차·환승 위치를 포함하지 않아요.
+                    if boarding { return text }
                     if let doorSide, !doorSide.isEmpty { text += " 내리실 문은 \(doorSide)입니다." }
                     if let fastExit, !fastExit.isEmpty {
-                        let location = fastExit.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
-                        text += " 빠른 하차는 \(location)입니다."
+                        text += " 빠른 하차는 \(fastExit)입니다."
                     }
                     if let fastTransfer, !fastTransfer.isEmpty {
-                        let location = fastTransfer.replacingOccurrences(of: "[-~]", with: "다시", options: .regularExpression)
-                        text += " 빠른 환승은 \(location)입니다."
+                        text += " 빠른 환승은 \(fastTransfer)입니다."
                     }
                     return text
                 }
@@ -503,7 +503,14 @@ struct BusWeb: UIViewRepresentable {
             guard let text = pendingSpeech, bluetooth else { stopSound(); return }
             pendingSpeech = nil
             // 버스 번호는 숫자마다 끊어 읽고, 정류장 이름의 점은 공백으로 읽어요.
-            let numbered = pronounceBusNumbers(text)
+            // 푸시에는 4-1 표기를 유지하고 음성 안내에서만 4다시1로 읽어요.
+            let speechText = text.components(separatedBy: ".").map { part in
+                if part.contains("빠른 하차는 ") || part.contains("빠른 환승은 ") {
+                    return part.replacingOccurrences(of: #"(?<=\d)-(?=\d)"#, with: "다시", options: .regularExpression)
+                }
+                return part
+            }.joined(separator: ".")
+            let numbered = pronounceBusNumbers(speechText)
             let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
             let utterance = AVSpeechUtterance(string: spoken)
             utterance.voice = koreanVoice()
