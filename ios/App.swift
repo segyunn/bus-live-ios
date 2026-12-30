@@ -188,6 +188,7 @@ struct BusWeb: UIViewRepresentable {
             rail = data["rail"] as? Bool == true
             if key != id {
                 cancelArrival()
+                departureAnnounced = false
                 // 백그라운드에서는 실시간 현황을 새로 만들 수 없어서, 같은 노선이면 그대로 이어 써요.
                 if key != nil, activity?.attributes.number == number, (activity?.attributes.rail == true) == rail {
                     islandRotation?.cancel()
@@ -209,20 +210,28 @@ struct BusWeb: UIViewRepresentable {
             let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let notify = alerts.shouldNotify(left: left, steps: steps, stale: stale)
+            let moving = data["moving"] as? Bool ?? false
+            let departureNotice = left == 1 && moving && !departureAnnounced && !stale
+            if departureNotice { departureAnnounced = true }
             // 길 안내는 도착 뒤에도 다음 단계가 이어져요.
             let continues = data["continues"] as? Bool == true
             let boardNext = boarding && continues
-            if notify {
+            if notify || departureNotice {
                 let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
-                let body = sentence(target, left: left, boarding: boarding)
+                let body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
+                                    doorSide: data["doorSide"] as? String,
+                                    fastExit: data["fastExit"] as? String,
+                                    fastTransfer: data["fastTransfer"] as? String)
                 if boarding, left == 0 { boardedPlace = arrivalPlace(target) }
                 let announce: () -> Void = { [weak self] in
                     guard let self else { return }
                     if sound { self.playAlert(body) }
                     if left == 0 {
                         self.send(route, body, id: "bus-0")
+                    } else if left == 1, moving {
+                        self.send("\(route) 도착 안내", body, id: "bus-departure")
                     } else {
                         self.send("\(route) " + (boarding ? "승차할 \(vehicle) 접근중" : "하차 준비") + " · \(left)개 전",
                                   body, id: "bus-\(left)")
@@ -346,6 +355,7 @@ struct BusWeb: UIViewRepresentable {
         private let speech = AVSpeechSynthesizer()
         private var pendingSpeech: String?
         private var activeUtterance: AVSpeechUtterance?
+        private var departureAnnounced = false
         private var voicePick = "yuna"
 
         private var bluetooth: Bool {
@@ -369,7 +379,10 @@ struct BusWeb: UIViewRepresentable {
 
         // 안내 문장. 푸시 알림 글과 음성이 같아요.
         private func place(_ name: String) -> String {
-            if rail { return name.hasSuffix("역") ? name : name + "역" }
+            if rail {
+                if name.hasSuffix("역") { return name }
+                return name.contains(", ") ? name + " 역" : name + "역"
+            }
             return name
         }
 
@@ -377,14 +390,29 @@ struct BusWeb: UIViewRepresentable {
             rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
         }
 
-        private func sentence(_ name: String, left: Int, boarding: Bool) -> String {
+        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool,
+                              doorSide: String?, fastExit: String?, fastTransfer: String?) -> String {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
             let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
-            var text = "\(place(name))까지 \(count) \(rail ? "개 역" : "정류장") 남았습니다."
-            if left == 1 { text += boarding ? " 승차 준비를 하세요." : " 하차 준비를 하세요." }
-            return text
+            if left == 1, moving {
+                if rail {
+                    var text = "이번 역은 \(place(name))입니다."
+                    if let doorSide, !doorSide.isEmpty { text += " 내리실 문은 \(doorSide)입니다." }
+                    if let fastExit, !fastExit.isEmpty { text += " 빠른 하차는 \(fastExit)입니다." }
+                    if let fastTransfer, !fastTransfer.isEmpty { text += " 빠른 환승은 \(fastTransfer)입니다." }
+                    return text
+                }
+                return "\(arrivalPlace(name))에 곧 도착합니다."
+            }
+            if rail {
+                return "\(place(name))까지 \(count) 개 전입니다."
+            }
+            let digits = number.filter { $0.isNumber }.map { String($0) }.joined(separator: ", ")
+            let spokenNumber = digits.isEmpty ? number : digits
+            let busPlace = name.hasSuffix("정류장") ? name : name + " 정류장"
+            return "\(spokenNumber)번, \(busPlace)까지 \(count) 개 전입니다."
         }
 
         private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {
