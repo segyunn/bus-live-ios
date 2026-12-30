@@ -184,6 +184,7 @@
     const motion = Boolean(window.MotionFix?.wanted());
     if (motion !== wasMotion) send({ motion });
     wasMotion = motion;
+    if (tracking !== wasTracking) send({ trackingActive: tracking });
     if (tracking && !wasTracking) send({ haptic: 'success' });
     if (!tracking && wasTracking) send({ stop: true });
     wasTracking = tracking;
@@ -229,7 +230,7 @@
     const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
     const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
     const fastData = window.LIVBUS_METRO_FAST;
-    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || '';
+    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || targetName;
     const boarding = state.alarmMode === 'BOARD';
     const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
     let fastTransfer = '';
@@ -240,6 +241,14 @@
         const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
         const terminal = currentLeg.route.stops.at(-1)?.name || '';
         fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
+      }
+    }
+    let arrivalBody = '', transferNotice = '';
+    if (!boarding && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+      const leg = guideLeg(), stop = guideTargetStop();
+      if (leg?.route?.id === state.routeObj?.id && stop?.name === targetName) {
+        arrivalBody = guideArrivalBody({...stop, name: speechTarget});
+        transferNotice = guideTransferMessage(stop, true);
       }
     }
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
@@ -254,8 +263,10 @@
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
       moving,
-      fastExit,
+      fastExit: fastTransfer ? "" : fastExit,
       fastTransfer,
+      arrivalBody,
+      transferNotice,
       diagram: JSON.stringify(diagram) });
   }
 
@@ -280,6 +291,12 @@
 
   // 화면이 꺼져 있거나 다른 앱을 쓸 때는 아이폰이 위치를 줄 때마다 이 함수를 불러요.
   let refreshedAt = 0, refreshing = false;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && typeof state !== 'undefined' && state.timer && typeof refreshLive === 'function' && !refreshing) {
+      refreshing = true; refreshedAt = Date.now();
+      Promise.resolve(refreshLive()).finally(() => { refreshing = false; snapshot(); });
+    }
+  });
   window.__busTick = (lat, lon, timestamp, accuracy) => {
     if (typeof state === 'undefined' || !state.timer) return snapshot();
     if (state.trackMode === 'GPS' && (accuracy > 150 || timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
