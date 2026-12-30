@@ -19,6 +19,7 @@ struct RouteDiagram: Codable, Hashable {
     var terminalGrayStart: Double? = nil
     struct Transfer: Codable, Hashable { var name, color, ink: String }
     var displayTarget: String? = nil
+    var guidance: String? = nil
     var boarding: Bool? = nil
     var statusName: String? = nil
     var statusTail: String? = nil
@@ -55,6 +56,7 @@ struct RouteHeader: View {
     var number, endpoints, highlight, rest, detail: String
     var numberColor: Color
     var unit = "번"
+    var guidance = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,7 +65,7 @@ struct RouteHeader: View {
                 Spacer(minLength: 0)
                 StopCount(highlight: highlight, rest: rest, size: 28)
             }
-            RouteInfoRow(endpoints: endpoints, detail: detail)
+            RouteInfoRow(endpoints: endpoints, detail: detail, guidance: guidance)
         }
     }
 }
@@ -107,14 +109,20 @@ struct RouteInfoRow: View {
     var endpoints, detail: String
     var endpointsSize: CGFloat = 12
     var detailSize: CGFloat = 14
+    var guidance = ""
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             names.font(.app(endpointsSize, .semibold)).foregroundColor(.white.opacity(0.85))
             Spacer(minLength: 0)
+            if !guidance.isEmpty {
+                Text(guidance).font(.app(10, .bold)).foregroundColor(.white.opacity(0.95))
+                    .lineLimit(1).minimumScaleFactor(0.65).allowsTightening(true)
+                    .layoutPriority(1)
+            }
             if !detail.isEmpty {
                 Text(shortDetail).font(.app(detailSize, .bold)).foregroundColor(.white.opacity(0.95))
-                    .lineLimit(1).fixedSize().layoutPriority(1)
+                    .lineLimit(1).fixedSize().layoutPriority(2)
                     .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
             }
         }
@@ -209,7 +217,7 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13)
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13, guidance: diagram.guidance ?? "")
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
