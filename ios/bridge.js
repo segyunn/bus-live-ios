@@ -230,9 +230,10 @@
     const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
     const fastData = window.LIVBUS_METRO_FAST;
     const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || '';
-    const fastExit = rail && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
+    const boarding = state.alarmMode === 'BOARD';
+    const fastExit = rail && !boarding && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
     let fastTransfer = '';
-    if (rail && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+    if (rail && !boarding && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
       const currentLeg = guideLeg();
       const nextLeg = guide.legs[guide.i + 1];
       if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
@@ -247,7 +248,7 @@
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
-      boarding: state.alarmMode === 'BOARD',
+      boarding,
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
