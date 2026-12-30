@@ -41,7 +41,9 @@ import WidgetKit
                                       color: Color(hex: context.state.diagram.line), alternate: false,
                                       rail: context.attributes.rail == true)
             } compactTrailing: {
-                CompactIslandLabel(text: compactCount(context), color: countColor(context))
+                let side = compactDoorSide(context)
+                CompactIslandLabel(text: side ?? compactCount(context), color: side == nil ? countColor(context) : .white)
+                    .accessibilityLabel(side.map { "내리는 문 " + $0 } ?? compactCount(context))
             } minimal: {
                 CompactBusInformation(number: nil, count: compactCount(context),
                                       color: Color(hex: context.state.diagram.line), alternate: context.state.alternate == true,
@@ -64,6 +66,14 @@ import WidgetKit
     }
     private func compactCount(_ context: ActivityViewContext<Trip>) -> String {
         isStale(context) ? "\(context.state.left)개" : context.state.compact
+    }
+    // 기존 3초 alternate 타이머를 이용해 오른쪽 칸만 번갈아 표시해요.
+    private func compactDoorSide(_ context: ActivityViewContext<Trip>) -> String? {
+        let state = context.state
+        guard context.attributes.rail == true, state.diagram.boarding == false,
+              state.left == 1, state.alternate == true, !isStale(context),
+              let side = state.doorSide, side == "왼쪽" || side == "오른쪽" else { return nil }
+        return side
     }
     private func countColor(_ context: ActivityViewContext<Trip>) -> Color {
         !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white
