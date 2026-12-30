@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 
 struct RouteDiagram: Codable, Hashable {
     struct Node: Codable, Hashable {
@@ -248,13 +249,8 @@ struct RouteCard: View {
                     let x = slot * (CGFloat(i) + 0.5)
                     if node.gap { gap(node.count).position(x: slot * CGFloat(i + 1), y: dotY) }
                     if !node.dot.isEmpty && node.chevron != "dot" { dot(node).position(x: x, y: dotY) }
-                    Text(balanced(node.name))
-                        .font(.app(density == .island ? 9 : 9.5, node.style == "bold" || node.style == "alert" ? .heavy : .medium))
-                        .minimumScaleFactor(0.85)
+                    nameLabel(node, width: max(0, slot - 3))
                         .foregroundColor(node.style == "alert" ? Color(hex: "#FF6B5E") : node.style == "passed" || node.style == "skipped-stop" ? faint : .white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
                         .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
@@ -275,16 +271,36 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // "환승센 / 터"처럼 한두 글자만 넘어가지 않게, 7~12글자 이름은 반씩 나눠요.
-    private func balanced(_ name: String) -> String {
-        for note in ["(미정차)", "(통과)"] where name.hasSuffix(" " + note) {
-            return String(name.dropLast(note.count + 1)) + "\n" + note
+    // 긴 이름은 두 줄로 나누고, 긴 줄이 칸에 들어가게 글씨를 줄여요(가장 작게 7).
+    private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
+        let lines = nameLines(node.name)
+        let strong = node.style == "bold" || node.style == "alert"
+        let base: CGFloat = density == .island ? 9 : 9.5
+        let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, base, nil)
+        let widest = lines.map { line -> CGFloat in
+            let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+            return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
+        }.max() ?? 0
+        let size = widest > width ? max(7, base * width / widest * 0.98) : base
+        return VStack(spacing: 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                Text(lines[i]).lineLimit(1).truncationMode(.tail)
+            }
         }
-        guard (7...12).contains(name.count) else { return name }
+        .font(.app(size, strong ? .heavy : .medium))
+    }
+
+    // (통과) 표시와 점으로 이은 이름은 그 자리에서, 긴 이름은 반씩 나눠요.
+    private func nameLines(_ name: String) -> [String] {
+        for note in ["(미정차)", "(통과)"] where name.hasSuffix(" " + note) {
+            return [String(name.dropLast(note.count + 1)), note]
+        }
+        if let dot = dotRange(name) {
+            return [String(name[..<dot.lowerBound]), String(name[dot.upperBound...])]
+        }
+        guard name.count >= 7 else { return [name] }
         let letters = Array(name), half = (letters.count + 1) / 2
-        let dot = letters.firstIndex(of: ".").map { $0 + 1 }
-        let cut = dot.flatMap { abs($0 - half) <= 1 ? $0 : nil } ?? half
-        return String(letters[..<cut]) + "\n" + String(letters[cut...])
+        return [String(letters[..<half]), String(letters[half...])]
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
@@ -436,7 +452,11 @@ struct RouteCard: View {
     }
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 가운데를 …으로 줄여요.
+private func dotRange(_ name: String) -> Range<String.Index>? {
+    name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
+}
+
+// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 글씨를 줄이고, 그래도 길면 이름 뒤를 줄여요.
 struct StatusRow: View {
     var status, target: String
     var diagram: RouteDiagram
@@ -454,22 +474,45 @@ struct StatusRow: View {
         }
     }
 
+    private var parts: (name: String, tail: String) {
+        var name = diagram.statusName ?? status, tail = diagram.statusTail ?? ""
+        if diagram.statusName == nil {
+            for end in ["으로 이동 중", "로 이동 중", "에 정차 중", "에서 출발 전"] where status.hasSuffix(end) {
+                name = String(status.dropLast(end.count))
+                tail = end
+                break
+            }
+        }
+        let short = shortName(name)
+        // 이름을 줄였으면 마지막 글자 받침에 맞춰 「으로/로」를 다시 골라요.
+        if short != name, tail.hasSuffix("로 이동 중"), let code = short.unicodeScalars.last?.value {
+            let batchim = (0xAC00...0xD7A3).contains(code) ? (code - 0xAC00) % 28 : 0
+            tail = batchim != 0 && batchim != 8 ? "으로 이동 중" : "로 이동 중"
+        }
+        return (short, tail)
+    }
+
+    private func shortName(_ name: String) -> String {
+        guard let dot = dotRange(name), name[..<dot.lowerBound].count >= 3 else { return name }
+        return String(name[..<dot.lowerBound])
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                Text(diagram.statusName ?? status)
+                Text(parts.name).truncationMode(.tail)
                 badges(diagram.statusTransfers)
-                if let tail = diagram.statusTail { Text(tail) }
+                if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
             }
             Spacer(minLength: 0)
             HStack(spacing: 2) {
-                Text(target).multilineTextAlignment(.trailing)
+                Text(shortName(target)).multilineTextAlignment(.trailing).truncationMode(.tail)
                 badges(diagram.targetTransfers)
-                if !target.isEmpty { Text("까지") }
+                if !target.isEmpty { Text("까지").fixedSize() }
             }
         }
         .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
-        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(diagram.statusTransfers != nil ? 0.65 : 0.85)
+        .lineLimit(1).minimumScaleFactor(0.65)
         .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
         .frame(minHeight: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
