@@ -391,7 +391,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private func pronounceBusNumbers(_ text: String) -> String {
-            guard let regex = try? NSRegularExpression(pattern: "(?<![0-9])([0-9]{3,4})번") else { return text }
+            guard let regex = try? NSRegularExpression(pattern: "(?<![0-9])([0-9]{1,4})번") else { return text }
             let source = text as NSString
             let output = NSMutableString(string: text)
             let range = NSRange(location: 0, length: source.length)
