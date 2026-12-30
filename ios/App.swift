@@ -212,7 +212,7 @@ struct BusWeb: UIViewRepresentable {
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
                 let body = sentence(target, left: left, boarding: boarding)
-                if boarding, left == 0 { boardedPlace = place(target) }
+                if boarding, left == 0 { boardedPlace = arrivalPlace(target) }
                 let announce: () -> Void = { [weak self] in
                     guard let self else { return }
                     if sound { self.playAlert(body) }
@@ -365,10 +365,13 @@ struct BusWeb: UIViewRepresentable {
             return name
         }
 
+        private func arrivalPlace(_ name: String) -> String {
+            rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
+        }
+
         private func sentence(_ name: String, left: Int, boarding: Bool) -> String {
             if left == 0 {
-                let stop = rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
-                return "\(stop)에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
+                return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
             let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
             var text = "\(place(name))까지 \(count) \(rail ? "개 역" : "정류장") 남았습니다."
