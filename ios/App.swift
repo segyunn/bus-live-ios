@@ -390,18 +390,6 @@ struct BusWeb: UIViewRepresentable {
             rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
         }
 
-        private func pronounceBusNumbers(_ text: String) -> String {
-            guard let regex = try? NSRegularExpression(pattern: "(?<![0-9])([0-9]{1,4})번") else { return text }
-            let source = text as NSString
-            let output = NSMutableString(string: text)
-            let range = NSRange(location: 0, length: source.length)
-            for match in regex.matches(in: text, range: range).reversed() {
-                let digits = source.substring(with: match.range(at: 1)).map { String($0) }.joined(separator: ",")
-                output.replaceCharacters(in: match.range, with: digits + "번")
-            }
-            return output as String
-        }
-
         private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool,
                               doorSide: String?, fastExit: String?, fastTransfer: String?) -> String {
             if left == 0 {
@@ -428,7 +416,7 @@ struct BusWeb: UIViewRepresentable {
                 return "\(place(name))까지 \(count) 개 전입니다."
             }
             let busPlace = name.hasSuffix("정류장") ? name : name + " 정류장"
-            return "\(number)번, \(busPlace)까지 \(count) 개 전입니다."
+            return "\(busPlace)까지 \(count) 개 전입니다."
         }
 
         private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {
