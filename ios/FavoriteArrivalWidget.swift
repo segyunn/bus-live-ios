@@ -3,24 +3,40 @@ import Foundation
 import SwiftUI
 import WidgetKit
 
-enum ArrivalKind: String, AppEnum {
-    case metro, bus
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "교통수단"
-    static var caseDisplayRepresentations: [ArrivalKind: DisplayRepresentation] = [
-        .metro: "지하철", .bus: "버스"
-    ]
+// Sideloadly에서도 App Group 없이 앱에서 복사한 실제 즐겨찾기 목록을 선택할 수 있습니다.
+struct WidgetFavorite: Decodable {
+    let id: String
+    let label: String
+    let kind: String
+    let station: String
+    var route: String?
+    var routeId: String?
+    var direction: String?
+    var city: String?
+    var stop: String?
+    var targetOrd: Int?
+
+    static func decode(_ code: String?) -> [WidgetFavorite] {
+        guard let code = code?.trimmingCharacters(in: .whitespacesAndNewlines),
+              code.hasPrefix("LB1."), code.count <= 150_000,
+              let data = Data(base64Encoded: String(code.dropFirst(4))),
+              let list = try? JSONDecoder().decode([WidgetFavorite].self, from: data) else { return [] }
+        return Array(list.prefix(100)).filter { !$0.label.isEmpty && !$0.station.isEmpty && ["metro", "bus"].contains($0.kind) }
+    }
 }
 
-// 위젯 자체에서 설정하여 App Group 서명 없이도 사용할 수 있습니다.
 struct FavoriteArrivalIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "즐겨찾는 도착 정보"
-    static var description = IntentDescription("자주 이용하는 역이나 버스 정류장을 선택하세요.")
-    @Parameter(title: "교통수단", default: .metro) var kind: ArrivalKind
-    @Parameter(title: "역 이름 또는 정류장 이름") var station: String?
-    @Parameter(title: "노선 이름 또는 버스 번호") var route: String?
-    @Parameter(title: "지하철 방면 (선택)") var direction: String?
-    @Parameter(title: "버스 도시 코드 (서울: SEOUL)") var city: String?
-    @Parameter(title: "버스 정류장 ID (서울: 5자리 ARS)") var stop: String?
+    static var description = IntentDescription("LivBus 설정에서 복사한 즐겨찾기를 연결하고 목록에서 선택하세요.")
+    @Parameter(title: "즐겨찾기 연결") var favoriteCode: String?
+    @Parameter(title: "즐겨찾기", optionsProvider: WidgetFavoriteOptions()) var favorite: String?
+}
+
+struct WidgetFavoriteOptions: DynamicOptionsProvider {
+    @IntentParameterDependency<FavoriteArrivalIntent>(\.$favoriteCode) var intent
+    func results() async throws -> [String] {
+        WidgetFavorite.decode(intent?.favoriteCode).map(\.label)
+    }
 }
 struct FavoriteArrival: Identifiable {
     var id: String
@@ -87,13 +103,38 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         var sec: Double?
         var nextStop: String?
     }
+    private struct StationResponse: Decodable { var items: [StationRow]? }
+    private struct StationRow: Decodable {
+        var ord: Int
+        var name: String
+        var ars_id: String?
+        var node_id: String?
+    }
+
+    private func resolveStop(_ favorite: WidgetFavorite) async -> String {
+        let saved = clean(favorite.stop), city = clean(favorite.city)
+        if !saved.isEmpty && (city != "SEOUL" || saved.range(of: "^\\d{5}$", options: .regularExpression) != nil) { return saved }
+        let route = clean(favorite.routeId)
+        guard !city.isEmpty, !route.isEmpty, let ord = favorite.targetOrd else { return "" }
+        var c = URLComponents()
+        c.scheme = "https"; c.host = "chltmddbsbus.vercel.app"; c.path = "/api/bus"
+        c.queryItems = [.init(name: "action", value: "stations"), .init(name: "cityCode", value: city), .init(name: "routeId", value: route)]
+        guard let url = c.url,
+              let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let result = try? JSONDecoder().decode(StationResponse.self, from: data),
+              let row = result.items?.first(where: { $0.ord == ord && normalize($0.name) == normalize(favorite.station) }) else { return "" }
+        let id = clean(city == "SEOUL" ? row.ars_id : row.node_id)
+        return city == "SEOUL" && id.range(of: "^\\d{5}$", options: .regularExpression) == nil ? "" : id
+    }
     private func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     private func normalize(_ s: String) -> String { s.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "·", with: "") }
 
     private func load(_ config: FavoriteArrivalIntent) async -> FavoriteArrivalEntry {
-        let name = clean(config.station), line = clean(config.route), rail = config.kind == .metro
-        var entry = FavoriteArrivalEntry(date: .now, title: name.isEmpty ? "즐겨찾는 정류장" : name, route: line, rail: rail, rows: [], checked: nil, message: "위젯을 길게 눌러 설정해 주세요")
-        guard !line.isEmpty else { return entry }
+        var entry = FavoriteArrivalEntry(date: .now, title: "즐겨찾는 정류장", route: "", rail: true, rows: [], checked: nil, message: "위젯을 길게 눌러 즐겨찾기를 선택해 주세요")
+        guard let favorite = WidgetFavorite.decode(config.favoriteCode).first(where: { $0.label == config.favorite }) else { return entry }
+        let name = favorite.station, line = clean(favorite.route), rail = favorite.kind == "metro"
+        entry.title = name; entry.route = line.isEmpty ? (rail ? "지하철" : "버스") : line; entry.rail = rail
         var components = URLComponents()
         components.scheme = "https"
         components.host = "chltmddbsbus.vercel.app"
@@ -102,8 +143,8 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
             components.path = "/api/metro"
             components.queryItems = [.init(name: "action", value: "arrival"), .init(name: "station", value: name)]
         } else {
-            let city = clean(config.city), stop = clean(config.stop)
-            guard !city.isEmpty, !stop.isEmpty else { return entry }
+            let city = clean(favorite.city), stop = await resolveStop(favorite)
+            guard !city.isEmpty, !stop.isEmpty else { entry.message = "정류장 정보를 확인하지 못했어요"; return entry }
             components.path = "/api/bus"
             components.queryItems = [.init(name: "action", value: "stopArrivals"), .init(name: "cityCode", value: city), .init(name: "stopId", value: stop)]
             if name.isEmpty { entry.title = stop }
@@ -116,22 +157,23 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
             entry.date = now
             if rail {
                 let result = try JSONDecoder().decode(RailResponse.self, from: data)
-                let direction = normalize(clean(config.direction))
+                let direction = normalize(clean(favorite.direction))
                 entry.rows = (result.rows ?? []).filter { row in
                     let age = now.timeIntervalSince1970 - row.at / 1000
-                    return normalize(row.line) == normalize(line) && age >= -30 && age <= 120 && row.seconds >= 0 &&
+                    return (line.isEmpty || normalize(row.line) == normalize(line)) && age >= -30 && age <= 120 && row.seconds >= 0 &&
                         (direction.isEmpty || normalize(row.way ?? "").contains(direction) || normalize(row.end).contains(direction))
                 }.compactMap { row in
                     let time = Date(timeIntervalSince1970: row.at / 1000 + row.seconds)
                     guard time > now else { return nil }
-                    return FavoriteArrival(id: row.no, label: row.end.hasSuffix("행") ? row.end : row.end + "행", time: time, remaining: nil)
+                    return FavoriteArrival(id: row.no, label: (line.isEmpty ? row.line + " · " : "") + (row.end.hasSuffix("행") ? row.end : row.end + "행"), time: time, remaining: nil)
                 }
-                entry.checked = (result.rows ?? []).filter { normalize($0.line) == normalize(line) }.map { Date(timeIntervalSince1970: $0.at / 1000) }.max()
+                entry.checked = (result.rows ?? []).filter { line.isEmpty || normalize($0.line) == normalize(line) }.map { Date(timeIntervalSince1970: $0.at / 1000) }.max()
             } else {
                 let result = try JSONDecoder().decode(BusResponse.self, from: data)
                 entry.rows = (result.items ?? []).enumerated().compactMap { index, row in
-                    guard row.routeNo == line || row.routeNo == line.replacingOccurrences(of: "번", with: "") else { return nil }
-                    return FavoriteArrival(id: "\(row.routeId)-\(index)", label: row.nextStop ?? "", time: row.sec.flatMap { $0 > 0 ? now.addingTimeInterval($0) : nil }, remaining: row.rem)
+                    let routeId = clean(favorite.routeId)
+                    guard routeId.isEmpty ? (line.isEmpty || row.routeNo == line || row.routeNo == line.replacingOccurrences(of: "번", with: "")) : row.routeId == routeId else { return nil }
+                    return FavoriteArrival(id: "\(row.routeId)-\(index)", label: line.isEmpty ? row.routeNo + "번" : (row.nextStop ?? ""), time: row.sec.flatMap { $0 > 0 ? now.addingTimeInterval($0) : nil }, remaining: row.rem)
                 }
                 entry.checked = now
             }

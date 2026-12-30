@@ -145,6 +145,11 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             #endif
+            if let code = data["widgetFavoriteCopy"] as? String, code.hasPrefix("LB1."), code.count <= 150_000 {
+                UIPasteboard.general.string = code
+                web?.evaluateJavaScript("window.__busWidgetCopied && window.__busWidgetCopied()")
+                return
+            }
             if let mode = data["audioOutput"] as? String {
                 alertAudioMode = mode == "always" ? "always" : "bluetooth"
                 stopIfAudioDisallowed()

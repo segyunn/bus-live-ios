@@ -3,6 +3,8 @@
   let wasTracking = false, wasGps = false;
   let wasMotion = false;
   const send = value => window.webkit.messageHandlers.busLive.postMessage(value);
+  window.__busWidgetCopy = code => send({ widgetFavoriteCopy: code });
+  window.__busWidgetCopied = () => { if (typeof showToast === "function") showToast("위젯용 즐겨찾기 목록을 복사했어요"); };
   const percent = value => (parseFloat(value) || 0) / 100;
 
   function readDiagram() {
