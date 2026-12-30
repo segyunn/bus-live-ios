@@ -191,7 +191,7 @@
     const found = state.lastFound;
     const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
     const number = text('#live-header .route-no');
-    const endpoints = [...document.querySelectorAll('#live-header .ep-name')].map(e => e.textContent).join(' - ');
+    let endpoints = [...document.querySelectorAll('#live-header .ep-name')].map(e => e.textContent).join(' - ');
     const diagram = readDiagram();
     if (!number || !diagram || !diagram.nodes.length || !Number.isFinite(found.diff)) return;
     // 웹 카드와 같은 상태 문장이에요. 「으로/로」는 웹의 withEuro 가 받침을 보고 정해요.
@@ -199,6 +199,14 @@
     const currentStation = state.stations.find(s => s.ord === found.ord);
     const targetStation = state.stations.find(s => s.ord === state.targetOrd);
     const next = nextStation?.name;
+    // 순환 열차에는 종점이 없으므로, 종점 칸에 알림을 설정한 역을 보여줘요.
+    if (isRail() && state.routeObj?.raw_no === '2호선') {
+      if (found.round && targetStation?.name) {
+        endpoints = `${found.train || (found.parity === 0 ? '내선순환' : '외선순환')} - ${targetStation.name}`;
+      } else if (found.end) {
+        endpoints = `${found.end}행`;
+      }
+    }
     const moving = found.in_transit && next;
     const statusName = moving ? next : currentStation?.name || found.name;
     const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
@@ -273,4 +281,3 @@
     }
   };
 })();
-
