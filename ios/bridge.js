@@ -228,6 +228,19 @@
     const subMarkup = rail && typeof stationSub === 'function' ? stationSub(targetName) : '';
     const subName = subMarkup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
     const speechTarget = subName ? `${targetName}, ${subName}` : targetName;
+    const fastData = window.LIVBUS_METRO_FAST;
+    const targetToward = state.stations.find(s => s.ord === state.targetOrd + 1)?.name || '';
+    const fastExit = rail && fastData?.alight ? fastData.alight(state.routeObj?.raw_no, targetName, targetToward) : '';
+    let fastTransfer = '';
+    if (rail && fastData?.transfer && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
+      const currentLeg = guideLeg();
+      const nextLeg = guide.legs[guide.i + 1];
+      if (currentLeg?.route?.city === 'METRO' && nextLeg?.route?.city === 'METRO' && currentLeg.route.stops[currentLeg.b]?.ord === targetStation?.ord) {
+        const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
+        const terminal = currentLeg.route.stops.at(-1)?.name || '';
+        fastTransfer = fastData.transfer(currentLeg.route.raw_no, targetName, nextLeg.route.raw_no, onward, terminal);
+      }
+    }
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
     send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
@@ -240,6 +253,8 @@
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
       moving,
+      fastExit,
+      fastTransfer,
       diagram: JSON.stringify(diagram) });
   }
 
