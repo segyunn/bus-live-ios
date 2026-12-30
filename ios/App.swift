@@ -105,7 +105,6 @@ struct BusWeb: UIViewRepresentable {
             location.delegate = self
             speech.delegate = self
             UNUserNotificationCenter.current().delegate = self
-            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
             for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged), name: name, object: nil)
             }
@@ -346,6 +345,7 @@ struct BusWeb: UIViewRepresentable {
         private var player: AVAudioPlayer?
         private let speech = AVSpeechSynthesizer()
         private var pendingSpeech: String?
+        private var activeUtterance: AVSpeechUtterance?
         private var voicePick = "yuna"
 
         private var bluetooth: Bool {
@@ -433,12 +433,13 @@ struct BusWeb: UIViewRepresentable {
             player?.stop()
             player = nil
             pendingSpeech = nil
+            activeUtterance = nil
             if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, options: [.duckOthers])
                 try session.setActive(true)
-            } catch { return }
+            } catch { releaseAudio(); return }
             pendingSpeech = text
             if let url = Bundle.main.url(forResource: "ding", withExtension: "m4a"),
                let ding = try? AVAudioPlayer(contentsOf: url) {
@@ -459,6 +460,7 @@ struct BusWeb: UIViewRepresentable {
             utterance.voice = koreanVoice()
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
             utterance.pitchMultiplier = 1.0
+            activeUtterance = utterance
             speech.speak(utterance)
         }
 
@@ -466,6 +468,7 @@ struct BusWeb: UIViewRepresentable {
             player?.stop()
             player = nil
             pendingSpeech = nil
+            activeUtterance = nil
             if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
             releaseAudio()
         }
@@ -481,11 +484,25 @@ struct BusWeb: UIViewRepresentable {
             speak()
         }
 
+        func audioPlayerDecodeErrorDidOccur(_ failed: AVAudioPlayer, error: Error?) {
+            guard failed === player else { return }
+            player = nil
+            speak()
+        }
+
+        private func finishSpeech(_ utterance: AVSpeechUtterance) {
+            // 이전 안내의 종료 콜백이 새 안내의 세션을 해제하지 않게 해요.
+            guard activeUtterance === utterance else { return }
+            activeUtterance = nil
+            if player == nil, pendingSpeech == nil { releaseAudio() }
+        }
+
         func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-            DispatchQueue.main.async {
-                // 그새 새 안내가 시작됐으면 그대로 둬요.
-                if self.player == nil, !self.speech.isSpeaking { self.releaseAudio() }
-            }
+            finishSpeech(utterance)
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+            finishSpeech(utterance)
         }
 
         private func cancelArrival() {
