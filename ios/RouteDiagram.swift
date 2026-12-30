@@ -277,7 +277,9 @@ struct RouteCard: View {
 
     // "환승센 / 터"처럼 한두 글자만 넘어가지 않게, 7~12글자 이름은 반씩 나눠요.
     private func balanced(_ name: String) -> String {
-        if name.hasSuffix(" (미정차)") { return String(name.dropLast(6)) + "\n(미정차)" }
+        for note in ["(미정차)", "(통과)"] where name.hasSuffix(" " + note) {
+            return String(name.dropLast(note.count + 1)) + "\n" + note
+        }
         guard (7...12).contains(name.count) else { return name }
         let letters = Array(name), half = (letters.count + 1) / 2
         let dot = letters.firstIndex(of: ".").map { $0 + 1 }
@@ -398,7 +400,7 @@ struct RouteCard: View {
                         .rotationEffect(.degrees(-45))
                 }
         case "end":
-            ring(size: 16, width: 3.5, color: node.passed ? passedLine : muted, fill: node.passed ? passedFill : dotFill)
+            ring(size: 16, width: 3.5, color: node.passed ? passedLine : Color(hex: diagram.line), fill: node.passed ? passedFill : dotFill)
         case "passed":
             ring(size: 12, width: 2.5, color: passedLine, fill: passedFill)
         default:
