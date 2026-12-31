@@ -449,8 +449,6 @@ import UserNotifications
         }
 
         private func pushVoices() {
-            let yuna = voices("Yuna", "유나").contains { $0.quality == .premium }
-            let sora = voices("Sora", "소라").contains { $0.quality != .default }
 
         }
 

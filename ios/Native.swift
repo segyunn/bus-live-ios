@@ -340,11 +340,11 @@ func minute() -> Int {
             current = i; trip?.vehicle = r.vehicle
             let left = max(0,r.target-i)
             status = r.stops[i].name + (r.times.isEmpty ? (moving ? " 출발":" 부근"):(moving ? " · 출발 감지":motion.event > 0 && Date().timeIntervalSince1970-motion.event < 240 ? " · 센서 추정":" · 시간표 예상"))
-            let start = max(0,min(i-1,r.stops.count-6))
-            let nodes:[RouteDiagram.Node] = (start..<min(start+6,r.stops.count)).map { j in
+            let firstNode = max(0,min(i-1,r.stops.count-6))
+            let nodes:[RouteDiagram.Node] = (firstNode..<min(firstNode+6,r.stops.count)).map { j in
                 RouteDiagram.Node(name:r.stops[j].name,style:j == r.target ? "bold":"",dot:j == r.target ? "target":"stop",mark:"",chevron:i == j ? "pos-chevron-dot":"",left:j>0,right:j+1<r.stops.count,gap:false,count:"",passed:j<i)
             }
-            var diagram = RouteDiagram(nodes:nodes,bubble:r.vehicle,crowd:"",crowdColor:"",ratio:0.5,passed:Double(i-start)/Double(max(1,nodes.count-1)),main:r.color,line:r.color)
+            var diagram = RouteDiagram(nodes:nodes,bubble:r.vehicle,crowd:"",crowdColor:"",ratio:0.5,passed:Double(i-firstNode)/Double(max(1,nodes.count-1)),main:r.color,line:r.color)
             diagram.guidance = guidance.summary
             diagram.boarding = r.waiting
             let encoded = try JSONEncoder().encode(diagram)
@@ -366,7 +366,7 @@ func minute() -> Int {
             engine.receive(payload)
             if left == 0 && !moving && !choosing {
                 if r.waiting && r.end != nil { engine.receive(["boarded":true,"sound":sound]); boarded() }
-                else if let next = remaining.first { start(next,legs:Array(remaining.dropFirst())) }
+                else if let next = remaining.first { self.start(next,legs:Array(remaining.dropFirst())) }
                 else { stop() }
             }
         } catch { if trip?.id == r.id { status = "갱신 지연" } }
@@ -629,7 +629,7 @@ struct BusStops:View {
             let live = try await request("api/bus",args.merging(["action":"buspos"]){a,_ in a})
             buses = live["items"] as? [Record] ?? []
             error = buses.isEmpty ? "운행 차량 정보 없음":""
-        } catch { error = "버스 정보 조회 실패" }
+        } catch { self.error = "버스 정보 조회 실패" }
     }
     var body:some View {
         List {
