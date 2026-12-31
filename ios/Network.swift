@@ -88,10 +88,11 @@ actor BusNetwork {
         }
         if mixed {
             for line in graph.lines {
-                for path in line.paths {
-                    let stops = path.map { graph.stops[$0] }
-                    for seq in [stops,Array(stops.reversed())] {
-                        network.append(Ride(label:line.name,color:line.color,stops:seq,board:0))
+                for (pi,path) in line.paths.enumerated() {
+                    let circle = line.name == "2호선" && pi == 0
+                    let stops = (circle ? path+path:path).map { graph.stops[$0] }
+                    for (dir,seq) in [stops,Array(stops.reversed())].enumerated() {
+                        network.append(Ride(label:line.name,color:line.color,stops:seq,direction:circle ? dir:nil,board:0))
                     }
                 }
             }

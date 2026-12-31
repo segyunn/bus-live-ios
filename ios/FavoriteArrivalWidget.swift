@@ -17,6 +17,8 @@ struct WidgetFavorite: Decodable {
     var targetOrd: Int?
 
     static func decode(_ code: String?) -> [WidgetFavorite] {
+        let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.livbus.app") != nil ? UserDefaults(suiteName:"group.livbus.app")?.string(forKey:"native.favoriteCode") : nil
+        let code = shared ?? code
         guard let code = code?.trimmingCharacters(in: .whitespacesAndNewlines),
               code.hasPrefix("LB1."), code.count <= 150_000,
               let data = Data(base64Encoded: String(code.dropFirst(4))),
@@ -27,7 +29,7 @@ struct WidgetFavorite: Decodable {
 
 struct FavoriteArrivalIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "즐겨찾는 도착 정보"
-    static var description = IntentDescription("LivBus 설정에서 복사한 즐겨찾기를 연결하고 목록에서 선택하세요.")
+    static var description = IntentDescription("앱 즐겨찾기에서 선택하세요. 공유 권한이 없으면 LivBus 설정의 연결 코드를 사용할 수 있어요.")
     @Parameter(title: "즐겨찾기 연결") var favoriteCode: String?
     @Parameter(title: "즐겨찾기", optionsProvider: WidgetFavoriteOptions()) var favorite: String?
     @Parameter(title: "노선 / 방면", optionsProvider: WidgetDirectionOptions()) var directionChoice: String?
@@ -150,6 +152,36 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         let id = clean(city == "SEOUL" ? row.ars_id : row.node_id)
         return city == "SEOUL" && id.range(of: "^\\d{5}$", options: .regularExpression) == nil ? "" : id
     }
+    private struct KricResponse:Decodable {
+        struct Row:Decodable {
+            var depart:String?
+            var terminalName:String?
+            var trainNo:String?
+            var endsHere:Bool?
+        }
+        var rows:[Row]?
+    }
+    private func timetableFallback(_ entry:inout FavoriteArrivalEntry,favorite:WidgetFavorite,now:Date) async {
+        var cal = Calendar(identifier:.gregorian)
+        cal.timeZone = TimeZone(identifier:"Asia/Seoul")!
+        let serviceDate = cal.component(.hour,from:now) < 3 ? cal.date(byAdding:.day,value:-1,to:now) ?? now:now
+        let weekday = cal.component(.weekday,from:serviceDate)
+        var c = URLComponents()
+        c.scheme="https"; c.host="chltmddbsbus.vercel.app"; c.path="/api/kric-timetable"
+        c.queryItems=[.init(name:"line",value:favorite.route),.init(name:"station",value:favorite.station),.init(name:"day",value:weekday == 1 ? "9":weekday == 7 ? "7":"8"),.init(name:"v",value:"2")]
+        guard let url=c.url,let (data,response)=try? await URLSession.shared.data(for:URLRequest(url:url,timeoutInterval:8)),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let info=try? JSONDecoder().decode(KricResponse.self,from:data) else { return }
+        let direction = normalize(clean(favorite.direction))
+        entry.rows = (info.rows ?? []).compactMap { row in
+            let terminal = clean(row.terminalName), raw = clean(row.depart).filter(\.isNumber)
+            guard row.endsHere != true,!terminal.isEmpty, direction.isEmpty || normalize(terminal).contains(direction),raw.count >= 4,
+                  let h=Int(raw.prefix(2)),let m=Int(raw.dropFirst(2).prefix(2)),m<60,
+                  let date=cal.date(byAdding:.minute,value:(h<3 ? h+24:h)*60+m,to:cal.startOfDay(for:serviceDate)),date>now else { return nil }
+            return FavoriteArrival(id:clean(row.trainNo)+"-"+raw,label:terminal+"행 · 시간표",time:date,remaining:nil)
+        }
+        if !entry.rows.isEmpty { entry.checked=now }
+    }
     private func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     private func normalize(_ s: String) -> String { s.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "·", with: "") }
 
@@ -210,9 +242,13 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
                 }
                 entry.checked = fetched
             }
+            if rail && entry.rows.isEmpty && !line.isEmpty { await timetableFallback(&entry, favorite: favorite, now: now) }
             entry.rows = Array(entry.rows.sorted { ($0.time ?? .distantFuture) < ($1.time ?? .distantFuture) }.prefix(3))
             entry.message = "도착 정보 없음"
-        } catch { entry.message = "도착 정보 확인 실패" }
+        } catch {
+            entry.message = "도착 정보 확인 실패"
+            if rail && !line.isEmpty { await timetableFallback(&entry,favorite:favorite,now:Date()); entry.rows = Array(entry.rows.sorted { ($0.time ?? .distantFuture) < ($1.time ?? .distantFuture) }.prefix(3)) }
+        }
         return entry
     }
 }
@@ -223,6 +259,7 @@ struct FavoriteArrivalWidgetView: View {
     private var routeColor: Color {
         let key = entry.route.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "·", with: "")
         let colors: [String: String] = [
+            "부산1호선":"#F06A00","부산2호선":"#97C000","부산3호선":"#D0A600","부산4호선":"#6683B5","부산동해선":"#006BA6","부산부산김해경전철":"#7057A0","대구1호선":"#EF1657","대구2호선":"#12A88E","대구3호선":"#F5C400","대구대경선":"#0060AA","대전1호선":"#15984A","광주1호선":"#36B54A",
             "1호선": "#0052A4", "2호선": "#00A84D", "3호선": "#EF7C1C",
             "4호선": "#00A5DE", "5호선": "#996CAC", "6호선": "#CD7C2F",
             "7호선": "#747F00", "8호선": "#E6186C", "9호선": "#BDB092",

@@ -1,6 +1,8 @@
 import SwiftUI
 import MapKit
 import CoreLocation
+import WidgetKit
+import UIKit
 
 typealias Record = [String:Any]
 func str(_ x: Any?) -> String { x.map { String(describing:$0) } ?? "" }
@@ -27,6 +29,13 @@ struct Ride: Codable, Identifiable {
     var times:[Int] = []
     var service = ""
     var serviceDay = ""
+    var origin:String? = nil
+    var terminal:String? = nil
+    var position:Int? = nil
+    var movingNow:Bool? = nil
+    var arrivalSeconds:Int? = nil
+    var expectedArrival:Date? = nil
+    var direction:Int? = nil
     var board:Int
     var end:Int?
     var waiting = true
@@ -40,7 +49,8 @@ struct Graph {
         if start == end { return [] }
         var edges:[Int:[(Int,Int)]] = [:]
         for (l,line) in lines.enumerated() {
-            for p in line.paths {
+            for (pi,raw) in line.paths.enumerated() {
+                let p = line.name == "2호선" && pi == 0 && raw.first != raw.last ? raw + Array(raw.prefix(1)) : raw
                 for (a,b) in zip(p,p.dropFirst()) {
                     edges[a,default:[]].append((b,l))
                     edges[b,default:[]].append((a,l))
@@ -67,10 +77,12 @@ struct Graph {
         }
         return result.map { leg in
             guard let line = lines.first(where:{$0.name == leg.label}) else { return leg }
-            for path in line.paths {
-                for ids in [path,Array(path.reversed())] {
+            for (pi,path) in line.paths.enumerated() {
+                let circle = line.name == "2호선" && pi == 0
+                let full = circle ? path + path : path
+                for (direction,ids) in [full,Array(full.reversed())].enumerated() {
                     guard let i = ids.firstIndex(of:leg.stops[0].id),ids.dropFirst(i).starts(with:leg.stops.map(\.id)) else { continue }
-                    return Ride(label:leg.label,color:leg.color,stops:ids.map{stops[$0]},board:i,end:i+leg.stops.count-1)
+                    return Ride(label:leg.label,color:leg.color,stops:ids.map{stops[$0]},direction:circle ? direction:nil,board:i,end:i+leg.stops.count-1)
                 }
             }
             return leg
@@ -127,9 +139,62 @@ func minute() -> Int {
     @Published var choosing = false
     @Published var points:[Int?] = [nil,nil,nil]
     @Published var saved:[Ride] = [] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(saved),forKey:"native.saved") }
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(saved),forKey:"native.saved"); publishFavorites() }
     }
+    private var skippedVehicle = ""
     private var motion = MotionRide()
+    var favoriteCode:String {
+        let records:[[String:Any]] = saved.compactMap { r in
+            let target = r.waiting ? r.board : r.target
+            guard r.stops.indices.contains(target) else { return nil }
+            let station = r.stops[target].name
+            let direction = r.rail ? (r.terminal ?? r.stops.last?.name ?? "") : ""
+            return ["id":r.id.uuidString,"label":station+" · "+r.label+(direction.isEmpty ? "" : " · "+direction+" 방면"),"kind":r.rail ? "metro":"bus","station":station,"route":r.label,"routeId":r.route,"direction":direction,"city":r.city,"targetOrd":r.stops[target].id]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject:records) else { return "" }
+        return "LB1."+data.base64EncodedString()
+    }
+    func publishFavorites() {
+        if let defaults = UserDefaults(suiteName:"group.livbus.app"),
+           FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.livbus.app") != nil {
+            defaults.set(favoriteCode,forKey:"native.favoriteCode")
+            WidgetCenter.shared.reloadTimelines(ofKind:"LivBusFavoriteArrival")
+        }
+    }
+    func save(_ r:Ride) {
+        var item = r
+        item.vehicle = ""; item.times = []; item.serviceDay = ""; item.service = ""
+        item.position = nil; item.arrivalSeconds = nil; item.expectedArrival = nil; item.movingNow = nil
+        item.id = UUID()
+        let target = item.target
+        guard item.stops.indices.contains(target) else { return }
+        saved.removeAll { $0.label == item.label && $0.city == item.city && $0.stops.indices.contains($0.target) && $0.stops[$0.target] == item.stops[target] && $0.waiting == item.waiting && $0.terminal == item.terminal }
+        saved.append(item)
+    }
+    func nextVehicle() {
+        guard var r = trip else { return }
+        if r.rail && !r.times.isEmpty, let line = graph.lines.firstIndex(where:{$0.name == r.label}) {
+            let old = r.id, board = r.stops[r.board], goal = r.end.map { r.stops[$0] }, legs = remaining
+            Task {
+                var cal = Calendar(identifier:.gregorian); cal.timeZone = TimeZone(identifier:"Asia/Seoul")!
+                let w = cal.component(.weekday,from:Date()), day = w == 1 ? 2:w == 7 ? 1:0
+                if let choices = try? await departures(line,board,day,day),trip?.id == old {
+                    for var item in choices where item.times[item.board] > r.times[r.board] {
+                        if let goal { guard let end = item.stops.indices.first(where:{$0 > item.board && item.stops[$0].id == goal.id}) else { continue }; item.end = end }
+                        else if item.stops[item.board+1].id != r.stops[r.board+1].id { continue }
+                        start(item,legs:legs); return
+                    }
+                    status = "다음 열차 없음"
+                }
+            }
+            return
+        }
+        let skipped = r.vehicle
+        r.vehicle = ""; r.times = []; r.service = ""; r.serviceDay = ""; r.position = nil
+        r.waiting = true
+        start(r,legs:remaining)
+        skippedVehicle = skipped
+    }
     private var lastRefresh = Date.distantPast
     init() {
         engine.onMotion = { [weak self] x,y,noise in
@@ -142,6 +207,7 @@ func minute() -> Int {
         }
         engine.onFix = { [weak self] in Task { @MainActor in await self?.refresh() } }
         saved = (try? JSONDecoder().decode([Ride].self,from:UserDefaults.standard.data(forKey:"native.saved") ?? Data())) ?? []
+        publishFavorites()
     }
     func load() async {
         do {
@@ -156,6 +222,7 @@ func minute() -> Int {
     }
     func start(_ r:Ride, legs:[Ride] = []) {
         engine.receive(["stop":true])
+        skippedVehicle = ""
         remaining = legs
         var ride = r; ride.id = UUID()
         lastRefresh = .distantPast; current = nil; status = "위치 확인 중"
@@ -255,12 +322,13 @@ func minute() -> Int {
                 let pinned = r.vehicle
                 for row in rows {
                     let vehicle = str(row[r.rail ? "no":"veh_no"])
-                    if vehicle.isEmpty || (!pinned.isEmpty && pinned != vehicle) { continue }
-                    let pos = r.rail ? r.stops.firstIndex(where:{$0.name == str(row["station"])}) : r.stops.firstIndex(where:{$0.id == num(row["ord"])})
+                    if vehicle.isEmpty || vehicle == skippedVehicle || (!pinned.isEmpty && pinned != vehicle) { continue }
+                    let pos = r.rail ? r.stops.indices.filter { r.stops[$0].name == str(row["station"]) && $0 >= max(0,(current ?? r.position ?? 0)-1) }.first : r.stops.firstIndex(where:{$0.id == num(row["ord"])})
                     guard let p = pos, p <= r.target, r.target-p < best else { continue }
                     if r.rail && pinned.isEmpty {
+                        if let dir = r.direction,dir != num(row["dir"]) { continue }
                         let goal = r.waiting ? (r.end ?? r.target):r.target
-                        if !r.stops.dropFirst(goal).contains(where:{$0.name == str(row["end"])}) { continue }
+                        if !r.stops.dropFirst(goal).contains(where:{$0.name == str(row["end"])}) && !(r.label == "2호선" && str(row["end"]).contains("순환") && (r.direction == nil || r.direction == num(row["dir"]))) { continue }
                     }
                     best = r.target-p; index = p; r.vehicle = vehicle
                     moving = r.rail ? num(row["status"]) == 2 : row["in_transit"] as? Bool == true
@@ -364,8 +432,12 @@ struct Preferences:View {
                 PlacesSettings()
                 Section("즐겨찾기") {
                     ForEach(m.saved) { ride in
-                        Button(ride.label+" · "+ride.stops[max(0,ride.board)].name) { m.start(ride) }
+                        Button(ride.label+" · "+ride.stops[max(0,ride.target)].name) { m.start(ride) }
                     }.onDelete { m.saved.remove(atOffsets:$0) }
+                }
+                Section("위젯") {
+                    Button("즐겨찾기 연결 코드 복사") { UIPasteboard.general.string = m.favoriteCode }.glassButtons()
+                    Button("위젯 새로고침") { m.publishFavorites(); WidgetCenter.shared.reloadTimelines(ofKind:"LivBusFavoriteArrival") }.glassButtons()
                 }
                 Text("LivBus "+str(Bundle.main.infoDictionary?["CFBundleShortVersionString"]))
             }.navigationTitle("설정")
@@ -408,10 +480,12 @@ struct ActiveRide:View {
                             Button("하차 위치") { m.choosing = true }
                             if r.waiting { Button("탑승 완료") { m.boarded() } }
                             Button("저장",systemImage:"star") {
-                                var saved = r; saved.vehicle = ""; saved.times = []; saved.serviceDay = ""; saved.service = ""
-                                m.saved.removeAll { $0.id == saved.id }; m.saved.append(saved)
+                                m.save(r)
                             }.labelStyle(.iconOnly)
                         }.glassButtons()
+                        if r.waiting && (!r.vehicle.isEmpty || !r.times.isEmpty) {
+                            Button("미탑승 (다음 차량 안내)") { m.nextVehicle() }.glassButtons()
+                        }
                         DisclosureGroup("지도",isExpanded:$map) {
                             if map { RouteMap(stops:r.stops,selected:r.stops[r.target].id).frame(height:260) }
                         }
@@ -606,40 +680,126 @@ struct Station:View {
     let stop:Stop
     @Binding var line:Int
     @State var expanded = Set<String>()
+    @State var past = Set<String>()
     @State var times = false
+    @State var full = false
     @State var day = 0
     @State var rows:[Ride] = []
     @State var note = ""
+    @State var trainMap = false
+    @State var selectedDirection = 0
     var route:Line { m.graph.lines[line] }
-    func load() async {
-        if rows.isEmpty { note = "조회 중" }
-        var list:[Ride] = []
-        do {
-            if times {
-                list = try await m.departures(line,stop,day,today)
-            } else {
-                let json = try await request("api/metro",["line":route.name])
-                for row in json["rows"] as? [Record] ?? [] {
-                    for ids in route.paths {
-                        let stops = ids.map { m.graph.stops[$0] }
-                        guard let a = stops.firstIndex(where:{$0.name == str(row["station"])}),
-                              let b = stops.firstIndex(where:{$0.name == str(row["end"])}),a != b else { continue }
-                        let seq = a < b ? Array(stops[a...b]):Array(stops[b...a].reversed())
-                        guard let i = seq.firstIndex(of:stop),i+1 < seq.count else { continue }
-                        list.append(Ride(label:route.name,color:route.color,stops:seq,vehicle:str(row["no"]),board:i))
-                        break
-                    }
-                }
-                list.sort { $0.board < $1.board }
-            }
-            guard !Task.isCancelled else { return }
-            rows = list; note = list.isEmpty ? "표시할 열차가 없어요":""
-        } catch { if !Task.isCancelled { note = "조회할 수 없어요. 다른 탭을 확인해 주세요." } }
-    }
     var today:Int {
         var cal = Calendar(identifier:.gregorian); cal.timeZone = TimeZone(identifier:"Asia/Seoul")!
         let w = cal.component(.weekday,from:Date())
         return w == 1 ? 2:w == 7 ? 1:0
+    }
+    var regional:Bool { line >= 19 || line == 16 }
+    func distance(_ r:Ride)->Int { max(0,r.board-(r.position ?? 0)) }
+    func passed(_ r:Ride)->Bool {
+        if times { return day == today && r.times.indices.contains(r.board) && r.times[r.board] < minute() }
+        return (r.position ?? 0) > r.board
+    }
+    func heading(_ r:Ride)->String {
+        let next = r.stops[r.board+1].name
+        if r.label == "2호선",let dir = r.direction, (r.terminal == "내선순환" || r.terminal == "외선순환") {
+            return next+" 방면 · "+(dir == 0 ? "내선순환":"외선순환")
+        }
+        return next+" 방면"
+    }
+    func load() async {
+        if rows.isEmpty { note = "조회 중" }
+        var list:[Ride] = []
+        let requested = line, timetable = times, requestedDay = day
+        do {
+            if timetable {
+                list = try await m.departures(requested,stop,requestedDay,today,includePast:true)
+            } else {
+                async let positions = request("api/metro",["line":route.name])
+                async let arrivalData = request("api/metro",["action":"arrival","station":stop.name])
+                let json = try await positions
+                let arrivals = (try? await arrivalData)?["rows"] as? [Record] ?? []
+                for row in json["rows"] as? [Record] ?? [] {
+                    let vehicle = str(row["no"]), terminal = str(row["end"]), dir = num(row["dir"])
+                    guard !vehicle.isEmpty else { continue }
+                    let etaRow = arrivals.first { str($0["line"]) == route.name && str($0["no"]) == vehicle }
+                    let eta = etaRow.flatMap { row -> Int? in
+                        guard let secs = Double(str(row["seconds"])),let at = Double(str(row["at"])),abs(Date().timeIntervalSince1970-at/1000)<120 else { return nil }
+                        return max(0,Int(secs - (Date().timeIntervalSince1970-at/1000)))
+                    }
+                    for (pi,ids) in route.paths.enumerated() {
+                        let circle = route.name == "2호선" && pi == 0 && (terminal.contains("순환") || terminal == "성수" || terminal == "신도림")
+                        let base = ids.map { m.graph.stops[$0] }
+                        guard base.contains(stop),base.contains(where:{$0.name == str(row["station"])}) else { continue }
+                        var seq:[Stop]
+                        if circle {
+                            let oriented = dir == 0 ? base:Array(base.reversed())
+                            guard let a = oriented.firstIndex(where:{$0.name == str(row["station"])}) else { continue }
+                            let cycle = Array(oriented[a...])+Array(oriented[..<a])
+                            if terminal.contains("순환") { seq = cycle + cycle }
+                            else if let end = cycle.dropFirst().firstIndex(where:{$0.name == terminal}) { seq = Array(cycle[...end]) }
+                            else { continue }
+                        } else {
+                            guard let a = base.firstIndex(where:{$0.name == str(row["station"])}),
+                                  let z = base.firstIndex(where:{$0.name == terminal}),a != z else { continue }
+                            seq = a < z ? Array(base[...z]):Array(base[z...].reversed())
+                        }
+                        guard let i = seq.firstIndex(of:stop),i+1 < seq.count,let pos = seq.firstIndex(where:{$0.name == str(row["station"])}) else { continue }
+                        let displayEnd = circle && terminal.contains("순환") ? (dir == 0 ? "내선순환":"외선순환"):terminal
+                        list.append(Ride(label:route.name,color:route.color,stops:seq,vehicle:vehicle,terminal:displayEnd,position:pos,movingNow:num(row["status"]) == 2,arrivalSeconds:eta,expectedArrival:eta.map { Date().addingTimeInterval(Double($0)) },direction:dir,board:i))
+                        break
+                    }
+                }
+                list.sort { distance($0)<distance($1) }
+            }
+            guard !Task.isCancelled,line == requested,times == timetable,day == requestedDay else { return }
+            rows = list; note = list.isEmpty ? "표시할 열차가 없어요":""
+        } catch { if !Task.isCancelled { note = "조회할 수 없어요. 다른 탭을 확인해 주세요." } }
+    }
+    func choose(_ ride:Ride) {
+        var r = ride
+        if passed(r) && !times { r.board = r.position ?? r.board; r.waiting = false; r.end = min(r.board+1,r.stops.count-1) }
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(300))
+            m.start(r)
+            if !r.waiting { m.choosing = true }
+        }
+    }
+    func clock(_ value:Int)->String { String(format:"%02d:%02d",value/60%24,value%60) }
+    @ViewBuilder func row(_ r:Ride) -> some View {
+        HStack {
+            Button { choose(r) } label: {
+                HStack {
+                    VStack(alignment:.leading) {
+                        let name = r.terminal ?? r.stops.last!.name
+                        Text(name.contains("순환") ? name:name+"행").bold()
+                        TimelineView(.periodic(from:.now,by:3)) { context in
+                            let origin = r.origin ?? (times && r.times.count > 1 ? r.stops.first?.name:nil)
+                            let arrival = times && r.times.indices.contains(r.board) ? clock(r.times[r.board]) : r.expectedArrival.map { date in
+                                let formatter = DateFormatter(); formatter.dateFormat = "HH:mm"; formatter.timeZone = TimeZone(identifier:"Asia/Seoul")
+                                return formatter.string(from:date)
+                            }
+                            let values = [origin.flatMap { $0.isEmpty ? nil:$0+"발" },arrival.map{$0+" 도착"}].compactMap{$0}
+                            if !values.isEmpty { Text(values[Int(context.date.timeIntervalSince1970/3)%values.count]).font(.caption).foregroundStyle(.secondary).contentTransition(.opacity).animation(.easeInOut(duration:0.25),value:Int(context.date.timeIntervalSince1970/3)) }
+                        }
+                    }
+                    Spacer()
+                    VStack(alignment:.trailing) {
+                        if times && r.times.indices.contains(r.board) {
+                            let diff = r.times[r.board]-minute()
+                            Text(full || day != today ? clock(r.times[r.board]) : diff < 0 ? "지남":diff == 0 ? "곧 도착":"\(diff)분").bold().monospacedDigit()
+                            if !full && r.times.count > 1,let pos = r.times.lastIndex(where:{$0 <= minute()}),r.stops.indices.contains(pos),day == today { Text(r.stops[pos].name+" 부근").font(.caption) }
+                        } else {
+                            Text(passed(r) ? "지남":distance(r) == 0 ? "도착":"\(distance(r))전"+(r.arrivalSeconds.map{" · \(($0+59)/60)분"} ?? "")).bold().monospacedDigit()
+                            if let i = r.position,r.stops.indices.contains(i) { Text(r.stops[i].name+(r.movingNow == true ? " 출발":" 정차")).font(.caption) }
+                        }
+                    }
+                    Image(systemName:"bell")
+                }
+            }.disabled(times && (day != today || passed(r))).buttonStyle(.borderless)
+            Button { m.save(r) } label: { Image(systemName:"star") }.buttonStyle(.borderless).accessibilityLabel("즐겨찾기 추가")
+        }
     }
     var body:some View {
         NavigationStack {
@@ -659,55 +819,100 @@ struct Station:View {
                 }.glassButtons()
                 Picker("조회",selection:$times) { Text("실시간").tag(false); Text("시간표").tag(true) }.pickerStyle(.segmented)
                 if times {
-                    if line >= 19 || line == 16 { Text("열차번호가 일치하는 역별 시간표로 하차 시각 확인").font(.caption) }
-                    Picker("요일",selection:$day) { Text("평일").tag(0); Text("토요일").tag(1); Text("휴일").tag(2) }.pickerStyle(.segmented)
+                    HStack {
+                        Picker("요일",selection:$day) { Text("평일").tag(0); Text("토요일").tag(1); Text("휴일").tag(2) }.pickerStyle(.segmented)
+                        Button(full ? "다가오는 열차":"전체 시간표 보기") { full.toggle() }.font(.caption)
+                    }
+                } else if route.name == "2호선",route.paths.first?.contains(stop.id) == true {
+                    Button("순환선 열차 선택",systemImage:"tram") { trainMap = true }
                 }
                 if !note.isEmpty { Text(note) }
-                ForEach(Array(Set(rows.map { $0.stops[$0.board+1].name })).sorted(),id:\.self) { name in
-                    let group = rows.filter { $0.stops[$0.board+1].name == name }
-                    Section(name+" 방면") {
-                    ForEach(Array(group.prefix(expanded.contains(name) ? group.count:2))) { r in
-                    Button {
-                        dismiss()
-                        Task { @MainActor in
-                            try? await Task.sleep(for:.milliseconds(400))
-                            m.start(r)
+                ForEach(Array(Set(rows.map(heading))).sorted(),id:\.self) { name in
+                    let group = rows.filter { heading($0) == name }
+                    let upcoming = group.filter{ !passed($0) }
+                    let earlier = group.filter{ passed($0) }
+                    Section(name) {
+                        ForEach(Array((full && times ? group:upcoming).prefix(full && times || expanded.contains(name) ? group.count:2))) { r in row(r) }
+                        if !times && upcoming.count>2 {
+                            Button(expanded.contains(name) ? "접기":"더보기") { if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) } }
                         }
-                    } label: {
-                        HStack {
-                            VStack(alignment:.leading) {
-                                Text(r.stops.last!.name+"행").bold()
-                                Text(r.stops[r.board+1].name+" 방면").font(.caption)
-                            }
-                            Spacer()
-                            if r.times.isEmpty { Text("\(r.board)전") }
-                            else { Text(String(format:"%02d:%02d",r.times[r.board]/60%24,r.times[r.board]%60)) }
-                            Image(systemName:"bell")
+                        if !times && !earlier.isEmpty && (expanded.contains(name) || upcoming.count<=2) {
+                            Button(past.contains(name) ? "지난 열차 숨기기":"이미 지나간 열차 확인") { if past.contains(name) { past.remove(name) } else { past.insert(name) } }
+                            if past.contains(name) { ForEach(earlier) { r in row(r) } }
                         }
-                    }.disabled(times && day != today).glassButtons()
-                    }
-                    if group.count>2 {
-                        Button(expanded.contains(name) ? "접기":times ? "전체 시간표 보기":"더보기") {
-                            if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
-                        }.glassButtons()
-                    }
                     }
                 }
             }.navigationTitle(stop.name).toolbar { Button("닫기") { dismiss() } }
-            .onChange(of:line) { _,_ in rows = [] }.onChange(of:times) { _,_ in rows = [] }.onAppear { day = today }
+            .onChange(of:line) { _,_ in rows = []; expanded = []; past = []; times = regional }
+            .onChange(of:times) { _,_ in rows = []; expanded = []; past = [] }
+            .onAppear { day = today; times = regional }
+            .sheet(isPresented:$trainMap) {
+                if let ids = route.paths.first {
+                    CircleTrainPicker(stops:ids.map{m.graph.stops[$0]},rows:rows,selectedDirection:$selectedDirection) { r in trainMap = false; choose(r) }
+                }
+            }
             .task(id:"\(line)-\(times)-\(day)") {
                 repeat {
                     await load()
-                    if times { break }
-                    try? await Task.sleep(for:.seconds(15))
+                    try? await Task.sleep(for:.seconds(times ? 60:15))
                 } while !Task.isCancelled
             }.refreshable { await load() }
         }
     }
 }
 
+struct CircleTrainPicker:View {
+    let stops:[Stop]
+    let rows:[Ride]
+    @Binding var selectedDirection:Int
+    let choose:(Ride)->Void
+    @Environment(\.dismiss) var dismiss
+    var ordered:[Stop] { selectedDirection == 0 ? stops:Array(stops.reversed()) }
+    var counts:Int { ordered.count }
+    var body:some View {
+        NavigationStack {
+            VStack {
+                Picker("방향",selection:$selectedDirection) { Text("내선순환").tag(0); Text("외선순환").tag(1) }.pickerStyle(.segmented).padding(.horizontal)
+                if counts > 0 {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing:0) {
+                                ForEach(0..<(counts*3),id:\.self) { i in
+                                    let station = ordered[i%counts]
+                                    let trains = rows.filter { r in
+                                        r.direction == selectedDirection && (r.terminal == "내선순환" || r.terminal == "외선순환" || r.terminal == "성수" || r.terminal == "신도림") && r.position.map { r.stops.indices.contains($0) && r.stops[$0].id == station.id } == true
+                                    }
+                                    HStack {
+                                        Text(station.name).frame(maxWidth:.infinity,alignment:.trailing)
+                                        ZStack {
+                                            Rectangle().fill(Color.green).frame(width:3)
+                                            Circle().fill(Color(uiColor:.systemBackground)).overlay(Circle().stroke(Color.green,lineWidth:3)).frame(width:14,height:14)
+                                        }.frame(width:28,height:62)
+                                        ScrollView(.horizontal,showsIndicators:false) {
+                                            HStack(spacing:4) {
+                                                ForEach(trains) { r in
+                                                    Button { choose(r) } label: { Text(r.vehicle+" "+(r.movingNow == true ? "출발":"정차")).font(.caption).padding(6).background(Color.green.opacity(0.18),in:RoundedRectangle(cornerRadius:6)) }
+                                                }
+                                            }
+                                        }.frame(maxWidth:.infinity).offset(y:trains.first?.movingNow == true ? 15:0)
+                                    }.frame(height:62).id(i)
+                                    .onAppear {
+                                        if i == 0 { proxy.scrollTo(counts,anchor:.top) }
+                                        if i == counts*3-1 { proxy.scrollTo(counts-1,anchor:.top) }
+                                    }
+                                }
+                            }
+                        }.onAppear { proxy.scrollTo(counts,anchor:.top) }
+                        .onChange(of:selectedDirection) { _,_ in proxy.scrollTo(counts,anchor:.top) }
+                    }
+                }
+            }.navigationTitle("열차 선택").toolbar { Button("닫기") { dismiss() } }
+        }
+    }
+}
+
 extension Travel {
-    func departures(_ line:Int,_ stop:Stop,_ day:Int,_ today:Int) async throws -> [Ride] {
+    func departures(_ line:Int,_ stop:Stop,_ day:Int,_ today:Int,includePast:Bool = false) async throws -> [Ride] {
         let route = graph.lines[line]
         var list:[Ride] = []
                 if line >= 19 || line == 16 {
@@ -716,11 +921,11 @@ extension Travel {
                         let time = str(row["depart"]).filter(\.isNumber)
                         guard time.count >= 4,let h = Int(time.prefix(2)),let min = Int(time.dropFirst(2).prefix(2)),row["endsHere"] as? Bool != true else { continue }
                         let depart = (h < 3 ? h+24:h)*60+min
-                        if day == today && depart < minute() { continue }
+                        if !includePast && day == today && depart < minute() { continue }
                         for path in route.paths {
                             guard let a = path.firstIndex(of:stop.id),let b = path.firstIndex(where:{graph.stops[$0].name == str(row["terminalName"]).components(separatedBy:"(")[0]}),a != b else { continue }
                             let ids = a < b ? Array(path[a...b]):Array(path[b...a].reversed())
-                            list.append(Ride(label:route.name,color:route.color,stops:ids.map{graph.stops[$0]},times:[depart],service:str(row["trainNo"]),serviceDay:["8","7","9"][day],board:0))
+                            list.append(Ride(label:route.name,color:route.color,stops:ids.map{graph.stops[$0]},times:[depart],service:str(row["trainNo"]),serviceDay:["8","7","9"][day],origin:str(row["originName"]),terminal:str(row["terminalName"]),board:0))
                             break
                         }
                     }
@@ -732,7 +937,7 @@ extension Travel {
                     guard p.count >= 2,let ids = p[0] as? [Int],let offsets = p[1] as? [Int],ids.count == offsets.count,
                           let at = ids.firstIndex(of:stop.id),at+1 < ids.count,ids.allSatisfy(graph.stops.indices.contains) else { continue }
                     let clock = offsets.map { $0+t[1] }
-                    if day == today && clock[at] < minute() { continue }
+                    if !includePast && day == today && clock[at] < minute() { continue }
                     list.append(Ride(label:route.name,color:route.color,stops:ids.map{graph.stops[$0]},times:clock,board:at))
                 }
                 }
