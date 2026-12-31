@@ -258,7 +258,7 @@ struct BusWeb: UIViewRepresentable {
             let target = data["target"] as? String ?? ""
             let boarding = data["boarding"] as? Bool == true
             let rawDoorSide = data["doorSide"] as? String
-            let doorSide = rail && (rawDoorSide == "왼쪽" || rawDoorSide == "오른쪽") ? rawDoorSide : nil
+            let doorSide = rail && !boarding && (rawDoorSide == "왼쪽" || rawDoorSide == "오른쪽") ? rawDoorSide : nil
             let guidance = guidanceSpeech(data, includeStation: boarding)
             let steps = data["alertSteps"] as? [Int] ?? [1, 2, 3]
             let timestamp = data["checkedAt"] as? Double ?? 0
@@ -329,6 +329,11 @@ struct BusWeb: UIViewRepresentable {
             next.routeNumber = number
             next.routeEndpoints = endpoints
             next.routeRail = rail
+            next.boarding = boarding
+            next.etaSeconds = data["etaSeconds"] as? Int
+            if let seconds = next.etaSeconds {
+                next.etaSampleAt = Date().addingTimeInterval(Double(seconds))
+            }
             next.doorSide = doorSide
             next.alternate = lastContent?.alternate ?? false
             if left == 0, !continues {
@@ -773,7 +778,7 @@ struct BusWeb: UIViewRepresentable {
             guard islandRotation == nil else { return }
             islandRotation = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
-                    do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) }
                     catch { return }
                     guard let self, let activity = self.activity, var state = self.lastContent else { return }
                     state.alternate = !(state.alternate ?? false)
