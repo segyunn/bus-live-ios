@@ -5,12 +5,12 @@ import WidgetKit
 
 @main struct LivBusWidgets: WidgetBundle {
     var body: some Widget {
-        BusWidget()
+        LivBusStatusWidget()
         FavoriteArrivalWidget()
     }
 }
 
-struct BusWidget: Widget {
+struct LivBusStatusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,

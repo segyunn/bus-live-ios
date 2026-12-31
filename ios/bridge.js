@@ -2,9 +2,9 @@
   if (location.hostname !== 'chltmddbsbus.vercel.app') return;
   let wasTracking = false, wasGps = false;
   let wasMotion = false;
-  const send = value => window.webkit.messageHandlers.busLive.postMessage(value);
-  window.__busWidgetCopy = code => send({ widgetFavoriteCopy: code });
-  window.__busWidgetCopied = () => { if (typeof showToast === "function") showToast("위젯용 즐겨찾기 목록을 복사했어요"); };
+  const send = value => window.webkit.messageHandlers.livBus.postMessage(value);
+  window.__livBusWidgetCopy = code => send({ widgetFavoriteCopy: code });
+  window.__livBusWidgetCopied = () => { if (typeof showToast === "function") showToast("위젯용 즐겨찾기 목록을 복사했어요"); };
   const percent = value => (parseFloat(value) || 0) / 100;
 
   function readDiagram() {

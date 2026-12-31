@@ -6,7 +6,7 @@ import SwiftUI
 import UserNotifications
 import WebKit
 
-@main struct BusLiveApp: App {
+@main struct LivBusApp: App {
     var body: some Scene { WindowGroup { Root() } }
 }
 
@@ -50,7 +50,7 @@ struct BusWeb: UIViewRepresentable {
     func makeCoordinator() -> Bridge { Bridge(nav) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator, name: "busLive")
+        config.userContentController.add(context.coordinator, name: "livBus")
         // 화면이 안 보일 때도 웹 화면이 버스·열차 정보를 계속 받게 해요.
         config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.addUserScript(WKUserScript(source: Bundle.main.url(forResource: "bridge", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -76,7 +76,7 @@ struct BusWeb: UIViewRepresentable {
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
     static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "busLive")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "livBus")
     }
 
     final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
@@ -147,7 +147,7 @@ struct BusWeb: UIViewRepresentable {
             #endif
             if let code = data["widgetFavoriteCopy"] as? String, code.hasPrefix("LB1."), code.count <= 150_000 {
                 UIPasteboard.general.string = code
-                web?.evaluateJavaScript("window.__busWidgetCopied && window.__busWidgetCopied()")
+                web?.evaluateJavaScript("window.__livBusWidgetCopied && window.__livBusWidgetCopied()")
                 return
             }
             if let mode = data["audioOutput"] as? String {
