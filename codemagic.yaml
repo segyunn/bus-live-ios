@@ -22,13 +22,18 @@ workflows:
       - name: IPA 만들기 (서명 없음)
         script: |
           set -euo pipefail
+          bash scripts/check-ios-version.sh
           cd ios
           /tmp/xcodegen/bin/xcodegen generate
           BUILD_DIR="${TMPDIR:-/tmp}/BusLiveDerivedData"
-          rm -rf "$BUILD_DIR" Payload BusLive-Test.ipa
+          rm -rf "$BUILD_DIR" Payload
+          rm -f LivBus_*.ipa LivBus_*.api
           xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$BUILD_DIR" CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -R "$BUILD_DIR/Build/Products/Release-iphoneos/BusLive.app" Payload/
-          zip -qry BusLive-Test.ipa Payload
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/BusLive.app/Info.plist)
+          zip -qry "LivBus_${VERSION}.ipa" Payload
+          cp "LivBus_${VERSION}.ipa" "LivBus_${VERSION}.api"
     artifacts:
-      - ios/BusLive-Test.ipa
+      - ios/LivBus_*.ipa
+      - ios/LivBus_*.api
