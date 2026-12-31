@@ -374,6 +374,10 @@ func minute() -> Int {
 }
 
 extension View {
+    @ViewBuilder func defaultGlassControls() -> some View {
+        if #available(iOS 26,*) { self.buttonStyle(.glass) }
+        else { self.buttonStyle(.bordered) }
+    }
     @ViewBuilder func glassButtons() -> some View {
         if #available(iOS 26,*) { self.buttonStyle(.glass) }
         else { self.buttonStyle(.bordered) }
@@ -392,8 +396,9 @@ struct NativeHome:View {
             Preferences().tabItem { Label("설정",systemImage:"gearshape") }.tag(4)
         }
         .tint(.teal)
+        .defaultGlassControls()
         .fullScreenCover(isPresented:Binding(get:{ model.trip != nil },set:{ if !$0 { model.stop() } })) {
-            ActiveRide()
+            ActiveRide().defaultGlassControls()
         }
         .environmentObject(model)
         .task { await model.load() }
