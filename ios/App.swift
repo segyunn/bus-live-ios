@@ -87,6 +87,7 @@ struct BusWeb: UIViewRepresentable {
         private var tick = 0
         private var activity: Activity<Trip>? = Activity<Trip>.activities.first
         private var key: String?
+        private var journey: String?
         private var updated = Date.distantPast
         private var alerts = TripAlerts()
         private var boardingArrived = false
@@ -235,12 +236,13 @@ struct BusWeb: UIViewRepresentable {
                   let json = data["diagram"] as? String,
                   let diagram = try? JSONDecoder().decode(RouteDiagram.self, from: Data(json.utf8)) else { return }
             rail = data["rail"] as? Bool == true
+            let incomingJourney = data["journey"] as? String
             if key != id {
                 cancelSleepAlert()
                 cancelArrival()
                 departureAnnounced = false
                 // 백그라운드에서는 실시간 현황을 새로 만들 수 없어서, 같은 노선이면 그대로 이어 써요.
-                if key != nil, activity?.attributes.number == number, (activity?.attributes.rail == true) == rail {
+                if key != nil, (incomingJourney != nil && incomingJourney == journey || (activity?.attributes.number == number && (activity?.attributes.rail == true) == rail)) {
                     islandRotation?.cancel()
                     islandRotation = nil
                     lastContent = nil
@@ -252,6 +254,7 @@ struct BusWeb: UIViewRepresentable {
                 alerts = TripAlerts()
                 askNotification { _ in }
             }
+            journey = incomingJourney
             let target = data["target"] as? String ?? ""
             let boarding = data["boarding"] as? Bool == true
             let rawDoorSide = data["doorSide"] as? String
@@ -323,9 +326,12 @@ struct BusWeb: UIViewRepresentable {
             if !live, activity != nil { endActivities() }
             var next = Trip.ContentState(left: left, eta: data["eta"] as? String ?? "", status: data["status"] as? String ?? "",
                                          target: target, diagram: diagram, tick: tick, checkedAt: checkedAt, stale: stale)
+            next.routeNumber = number
+            next.routeEndpoints = endpoints
+            next.routeRail = rail
             next.doorSide = doorSide
             next.alternate = lastContent?.alternate ?? false
-            if left == 0, !boardNext {
+            if left == 0, !continues {
                 islandRotation?.cancel()
                 islandRotation = nil
                 guard notify else { return }
@@ -336,7 +342,7 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
-            guard live, !alerts.arrived || boardNext, next != lastContent,
+            guard live, !alerts.arrived || continues, next != lastContent,
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
                     || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
@@ -784,6 +790,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private func endActivities() {
+            journey = nil
             islandRotation?.cancel()
             islandRotation = nil
             activity = nil
