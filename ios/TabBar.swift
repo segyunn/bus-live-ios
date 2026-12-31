@@ -71,7 +71,7 @@ struct GlassTabBar: UIViewRepresentable {
             c.strokeEllipse(in: CGRect(x: 2.5, y: 2.5, width: 20, height: 20))
             let label = "STOP" as NSString
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 7, weight: .black),
+                .font: UIFont.systemFont(ofSize: 5.8, weight: .heavy),
                 .foregroundColor: UIColor.black
             ]
             let size = label.size(withAttributes: attributes)
