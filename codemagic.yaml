@@ -37,3 +37,28 @@ workflows:
     artifacts:
       - ios/LivBus_*.ipa
       - ios/LivBus_*.api
+  android-apk:
+    name: LivBus Android APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      java: 17
+      android_signing:
+        - livbus_keystore
+    scripts:
+      - name: Gradle 설치
+        script: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+      - name: 서명된 APK 만들기
+        script: |
+          set -euo pipefail
+          : "${CM_KEYSTORE_PATH:?Codemagic에 livbus_keystore를 등록하세요}"
+          : "${CM_KEYSTORE_PASSWORD:?}" "${CM_KEY_ALIAS:?}" "${CM_KEY_PASSWORD:?}"
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" >/dev/null
+          /tmp/gradle-8.11.1/bin/gradle -p android :app:assembleRelease --no-daemon
+          cp android/app/build/outputs/apk/release/app-release.apk android/LivBus_1.6.1.apk
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose android/LivBus_1.6.1.apk
+    artifacts:
+      - android/LivBus_*.apk
