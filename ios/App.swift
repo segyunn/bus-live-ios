@@ -4,83 +4,11 @@ import CoreLocation
 import CoreMotion
 import SwiftUI
 import UserNotifications
-import WebKit
-
 @main struct LivBusApp: App {
-    var body: some Scene { WindowGroup { Root() } }
+    var body: some Scene { WindowGroup { NativeHome() } }
 }
-
-struct Root: View {
-    @StateObject private var nav = Nav()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            BusWeb(nav: nav).ignoresSafeArea(edges: .bottom)
-            if !nav.covered {
-                GlassTabBar(nav: nav)
-                    .frame(height: 70)
-                    .padding(.bottom, 14)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .overlay(alignment: .topLeading) {
-            if nav.canGoBack {
-                GlassCircleButton(icon: "chevron.left", label: "이전 화면") { nav.back() }
-                    .padding(.leading, 12).padding(.top, 16)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if nav.canReset {
-                GlassCircleButton(icon: "arrow.triangle.2.circlepath", label: "초기화") { nav.reset() }
-                    .padding(.trailing, 12).padding(.top, 16)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: nav.covered)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: nav.canGoBack)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: nav.canReset)
-    }
-}
-
-struct BusWeb: UIViewRepresentable {
-    static let host = "chltmddbsbus.vercel.app"
-    let nav: Nav
-    func makeCoordinator() -> Bridge { Bridge(nav) }
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator, name: "livBus")
-        // 화면이 안 보일 때도 웹 화면이 버스·열차 정보를 계속 받게 해요.
-        config.preferences.inactiveSchedulingPolicy = .none
-        config.userContentController.addUserScript(WKUserScript(source: Bundle.main.url(forResource: "bridge", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        // 어느 설치 파일이 깔렸는지 화면에서 바로 보이게 버전을 넘겨요.
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        config.userContentController.addUserScript(WKUserScript(source: "window.__busShowVersion && window.__busShowVersion('\(version)')", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        let web = WKWebView(frame: .zero, configuration: config)
-        let swipe = UIScreenEdgePanGestureRecognizer(target: context.coordinator, action: #selector(Bridge.swipeBack(_:)))
-        swipe.edges = .left
-        swipe.delegate = context.coordinator
-        web.addGestureRecognizer(swipe)
-        context.coordinator.web = web
-        web.uiDelegate = context.coordinator
-        nav.web = web
-        web.load(URLRequest(url: URL(string: "https://\(Self.host)/")!))
-        #if targetEnvironment(simulator)
-        // 가상 아이폰에서 화면별 사진을 찍을 때만 써요.
-        if let demo = ProcessInfo.processInfo.environment["BUS_DEMO"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { web.evaluateJavaScript(demo) }
-        }
-        #endif
-        return web
-    }
-    func updateUIView(_ web: WKWebView, context: Context) {}
-    static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "livBus")
-    }
-
-    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-        weak var web: WKWebView?
+@MainActor final class Bridge: NSObject, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+        var onFix: (() -> Void)?
         private let location = CLLocationManager()
         private let motion = CMMotionManager()
         private var motionSamples: [(x: Double, y: Double, size: Double)] = []
@@ -105,10 +33,7 @@ struct BusWeb: UIViewRepresentable {
         private var locationRunning = false
         private var rail = false
 
-        private let nav: Nav
-
-        init(_ nav: Nav) {
-            self.nav = nav
+        override init() {
             super.init()
             location.delegate = self
             speech.delegate = self
@@ -127,17 +52,15 @@ struct BusWeb: UIViewRepresentable {
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
             guard tripTracking && (gpsTracking || UIApplication.shared.applicationState == .background),
                   let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
-            let here = fix.coordinate
-            web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
+            onFix?()
+
         }
 
         func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 
         func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { updateLocationTracking() }
 
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == BusWeb.host,
-                  message.frameInfo.securityOrigin.protocol == "https", let data = message.body as? [String: Any] else { return }
+        func receive(_ data: [String: Any]) {
             #if targetEnvironment(simulator)
             if let result = data["dailyCheck"] as? String, ProcessInfo.processInfo.environment["BUS_DEMO"] != nil {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("daily-check.txt")
@@ -147,7 +70,7 @@ struct BusWeb: UIViewRepresentable {
             #endif
             if let code = data["widgetFavoriteCopy"] as? String, code.hasPrefix("LB1."), code.count <= 150_000 {
                 UIPasteboard.general.string = code
-                web?.evaluateJavaScript("window.__livBusWidgetCopied && window.__livBusWidgetCopied()")
+
                 return
             }
             if let mode = data["audioOutput"] as? String {
@@ -189,13 +112,6 @@ struct BusWeb: UIViewRepresentable {
                 if data["sound"] as? Bool ?? true { playAlert(body) }
                 send(data["notificationTitle"] as? String ?? data["title"] as? String ?? "정류장 도착",
                      data["notificationBody"] as? String ?? body, id: "bus-0")
-                return
-            }
-            if let tab = data["nav"] as? String {
-                nav.tab = tab
-                nav.covered = data["covered"] as? Bool ?? false
-                nav.canGoBack = data["back"] as? Bool ?? false
-                nav.canReset = data["reset"] as? Bool ?? false
                 return
             }
             if let kind = data["haptic"] as? String {
@@ -353,45 +269,6 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 아이폰의 위치 허용 창 다음에 웹 화면이 같은 것을 한 번 더 묻지 않게 해요(비공개 설정).
-        @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
-        func allowLocation(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
-                           decision: @escaping (WKPermissionDecision) -> Void) {
-            decision(origin.host == BusWeb.host && origin.protocol == "https" ? .grant : .prompt)
-        }
-
-        // 화면 왼쪽 끝에서 밀면 이전 화면으로 가요.
-        @objc func swipeBack(_ swipe: UIScreenEdgePanGestureRecognizer) {
-            if swipe.state == .ended, swipe.translation(in: swipe.view).x > 60 { nav.back() }
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-
-        // 웹의 confirm/alert 창은 앱에서 그냥은 안 떠서, 아이폰 알림창으로 보여줘요.
-        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in completionHandler(false) })
-            let ends = message.contains("종료") || message.contains("삭제")
-            alert.addAction(UIAlertAction(title: ends ? "확인" : "설정하기", style: ends ? .destructive : .default) { _ in completionHandler(true) })
-            if !present(alert, from: webView) { completionHandler(false) }
-        }
-
-        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "확인", style: .default) { _ in completionHandler() })
-            if !present(alert, from: webView) { completionHandler() }
-        }
-
-        private func present(_ alert: UIAlertController, from webView: WKWebView) -> Bool {
-            guard var top = webView.window?.rootViewController else { return false }
-            while let next = top.presentedViewController { top = next }
-            if top is UIAlertController { return false }
-            top.present(alert, animated: true)
-            return true
-        }
-
         private func askNotification(_ done: @escaping (Bool) -> Void) {
             #if targetEnvironment(simulator)
             // 자동 화면 점검에서만 권한 창을 띄우지 않습니다. 알림 시점 검사는 CheckAlerts가 담당합니다.
@@ -399,7 +276,7 @@ struct BusWeb: UIViewRepresentable {
             #endif
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
                 DispatchQueue.main.async {
-                    self.web?.evaluateJavaScript("window.__busNotify = \(granted)")
+
                     done(granted)
                 }
             }
@@ -471,7 +348,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         private func pushRoute() {
-            web?.evaluateJavaScript("window.__busBluetooth = \(bluetooth); window.__busAudioAllowed = \(audioAllowed); window.__busAudioMode = '\(alertAudioMode)'; window.paintAlertSound && paintAlertSound(); window.renderAudioOutputButtons && renderAudioOutputButtons()")
+
         }
 
         @objc func audioRouteChanged() {
@@ -571,7 +448,7 @@ struct BusWeb: UIViewRepresentable {
         private func pushVoices() {
             let yuna = voices("Yuna", "유나").contains { $0.quality == .premium }
             let sora = voices("Sora", "소라").contains { $0.quality != .default }
-            web?.evaluateJavaScript("window.__busVoices = {yuna: \(yuna), sora: \(sora), siri: \(siriVoice() != nil)}; window.renderSettings && renderSettings()")
+
         }
 
         // 설정에서 고른 재생 조건에 맞을 때 「솔!」 효과음 뒤에 안내를 읽어요.
@@ -727,7 +604,7 @@ struct BusWeb: UIViewRepresentable {
                 let mean = self.motionSamples.reduce(0.0) { $0 + $1.size } / count
                 let shake = (self.motionSamples.reduce(0.0) { $0 + ($1.size - mean) * ($1.size - mean) } / count).squareRoot()
                 self.motionSamples = []
-                self.web?.evaluateJavaScript("window.__busMotion && window.__busMotion(\(x), \(y), \(shake), \(Date().timeIntervalSince1970 * 1000))")
+
             }
         }
 
@@ -794,4 +671,3 @@ struct BusWeb: UIViewRepresentable {
             }
         }
     }
-}

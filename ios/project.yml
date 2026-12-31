@@ -6,13 +6,13 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '83'
-    MARKETING_VERSION: '1.6.6'
+    CURRENT_PROJECT_VERSION: '84'
+    MARKETING_VERSION: '1.6.7'
 targets:
   LivBus:
     type: application
     platform: iOS
-    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
+    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, Native.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
     info:
       path: AppInfo.plist
       properties:
