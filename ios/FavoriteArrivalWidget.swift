@@ -30,6 +30,7 @@ struct FavoriteArrivalIntent: WidgetConfigurationIntent {
     static var description = IntentDescription("LivBus 설정에서 복사한 즐겨찾기를 연결하고 목록에서 선택하세요.")
     @Parameter(title: "즐겨찾기 연결") var favoriteCode: String?
     @Parameter(title: "즐겨찾기", optionsProvider: WidgetFavoriteOptions()) var favorite: String?
+    @Parameter(title: "노선 / 방면", optionsProvider: WidgetDirectionOptions()) var directionChoice: String?
 }
 
 struct WidgetFavoriteOptions: DynamicOptionsProvider {
@@ -38,6 +39,25 @@ struct WidgetFavoriteOptions: DynamicOptionsProvider {
         WidgetFavorite.decode(intent?.favoriteCode).map(\.label)
     }
 }
+struct WidgetDirectionOptions: DynamicOptionsProvider {
+    @IntentParameterDependency<FavoriteArrivalIntent>(\.$favorite) var intent
+    func results() async throws -> [String] {
+        let all = WidgetFavorite.decode(intent?.favoriteCode)
+        guard let selected = all.first(where: { $0.label == intent?.favorite }) else { return [] }
+        return Array(Set(all.filter { $0.kind == selected.kind && $0.station == selected.station }
+            .map { [ $0.route, $0.direction ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+            .filter { !$0.isEmpty })).sorted()
+    }
+}
+
+struct RefreshFavoriteArrival: AppIntent {
+    static var title: LocalizedStringResource = "도착 정보 새로고침"
+    func perform() async throws -> some IntentResult {
+        WidgetCenter.shared.reloadTimelines(ofKind: "LivBusFavoriteArrival")
+        return .result()
+    }
+}
+
 struct FavoriteArrival: Identifiable {
     var id: String
     var label: String
@@ -135,7 +155,12 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
 
     private func load(_ config: FavoriteArrivalIntent) async -> FavoriteArrivalEntry {
         var entry = FavoriteArrivalEntry(date: .now, title: "즐겨찾는 정류장", route: "", rail: true, rows: [], checked: nil, message: "위젯을 길게 눌러 즐겨찾기를 선택해 주세요")
-        guard let favorite = WidgetFavorite.decode(config.favoriteCode).first(where: { $0.label == config.favorite }) else { return entry }
+        let all = WidgetFavorite.decode(config.favoriteCode)
+        guard let selected = all.first(where: { $0.label == config.favorite }) else { return entry }
+        let favorite = all.first(where: {
+            $0.kind == selected.kind && $0.station == selected.station &&
+            [ $0.route, $0.direction ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") == config.directionChoice
+        }) ?? selected
         let name = favorite.station, line = clean(favorite.route), rail = favorite.kind == "metro"
         entry.title = name; entry.route = line.isEmpty ? (rail ? "지하철" : "버스") : line; entry.rail = rail
         entry.direction = clean(favorite.direction)
@@ -161,6 +186,9 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
             entry.date = now
             if rail {
                 let result = try JSONDecoder().decode(RailResponse.self, from: data)
+                if let line = (result.rows ?? []).first(where: { line.isEmpty || normalize($0.line) == normalize(line) })?.line {
+                    entry.route = line
+                }
                 let direction = normalize(clean(favorite.direction))
                 entry.rows = (result.rows ?? []).filter { row in
                     let age = now.timeIntervalSince1970 - row.at / 1000
@@ -220,6 +248,10 @@ struct FavoriteArrivalWidgetView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                Button(intent: RefreshFavoriteArrival()) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                }.buttonStyle(.plain).accessibilityLabel("새로고침")
             }
             .frame(height: entry.direction.isEmpty ? 37 : 48, alignment: .top)
             .foregroundStyle(.white)
