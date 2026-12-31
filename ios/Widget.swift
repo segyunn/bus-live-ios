@@ -47,15 +47,16 @@ struct LivBusStatusWidget: Widget {
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
-                CompactBusInformation(number: context.displayTrip.shortNumber, count: compactCount(context),
-                                      color: Color.liveRoute(context.state.diagram.line), alternate: false,
-                                      rail: context.displayTrip.rail == true)
+                HStack(spacing: 3) {
+                    Image(systemName: context.displayTrip.icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(Color.liveRoute(context.state.diagram.line))
+                    CompactIslandLabel(text: rotatingLabel(context), color: rotatingColor(context))
+                }
             } compactTrailing: {
-                let side = compactDoorSide(context)
-                CompactIslandLabel(text: side ?? compactCount(context), color: side == nil ? countColor(context) : .white)
-                    .accessibilityLabel(side.map { "내리는 문 " + $0 } ?? compactCount(context))
+                CompactIslandLabel(text: rotatingLabel(context), color: rotatingColor(context))
             } minimal: {
-                CompactBusInformation(number: nil, count: compactCount(context),
+                CompactBusInformation(number: nil, count: rotatingLabel(context),
                                       color: Color.liveRoute(context.state.diagram.line), alternate: context.state.alternate == true,
                                       countColor: countColor(context), rail: context.displayTrip.rail == true)
             }
@@ -72,22 +73,33 @@ struct LivBusStatusWidget: Widget {
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
-        if isStale(context) && left == 1 { return StopCount(highlight: "1개", rest: " 전", size: size) }
-        return StopCount(highlight: left == 0 ? "도착" : left == 1 ? "곧 도착" : "\(left)개", rest: left <= 1 ? "" : " 전", size: size)
+        let soon = !isStale(context) && remainingSeconds(context).map { $0 > 0 && $0 <= 180 } == true
+        return StopCount(highlight: left == 0 ? "도착" : soon ? "곧 도착" : "\(left)개", rest: left == 0 || soon ? "" : " 전", size: size)
     }
     private func compactCount(_ context: ActivityViewContext<Trip>) -> String {
         isStale(context) ? "\(context.state.left)개" : context.state.compact
     }
-    // 기존 3초 alternate 타이머를 이용해 오른쪽 칸만 번갈아 표시해요.
-    private func compactDoorSide(_ context: ActivityViewContext<Trip>) -> String? {
-        let state = context.state
-        guard context.displayTrip.rail == true,
-              state.left == 1, state.alternate == true, !isStale(context),
-              let side = state.doorSide, side == "왼쪽" || side == "오른쪽" else { return nil }
-        return side
+    private func remainingSeconds(_ context: ActivityViewContext<Trip>) -> Int? {
+        guard let deadline = context.state.etaSampleAt else { return nil }
+        return max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+    }
+    private func rotatingLabel(_ context: ActivityViewContext<Trip>) -> String {
+        guard !isStale(context) else { return "\(context.state.left)개" }
+        let seconds = remainingSeconds(context)
+        if context.state.left == 0 { return "도착" }
+        if let seconds, seconds > 0, seconds <= 180 { return "곧 도착" }
+        if context.state.alternate == true, let seconds, seconds > 0 {
+            return "\((seconds + 59) / 60)분"
+        }
+        return compactCount(context)
+    }
+    private func rotatingColor(_ context: ActivityViewContext<Trip>) -> Color {
+        let label = rotatingLabel(context)
+        if label.hasSuffix("분") { return Color(hex: "#8ED8FF") }
+        return countColor(context)
     }
     private func countColor(_ context: ActivityViewContext<Trip>) -> Color {
-        !isStale(context) && context.state.left <= 1 ? Color(hex: "#FF6B5E") : .white
+        !isStale(context) && context.state.left == 0 ? Color(hex: "#FF6B5E") : .white
     }
     private func isStale(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left > 0 && (context.isStale || context.state.stale == true)
