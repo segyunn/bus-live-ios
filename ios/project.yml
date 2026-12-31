@@ -6,8 +6,8 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '91'
-    MARKETING_VERSION: '1.6.14'
+    CURRENT_PROJECT_VERSION: '92'
+    MARKETING_VERSION: '1.6.15'
 packages:
   KakaoMapsSDK-SPM:
     url: https://github.com/kakao-mapsSDK/KakaoMapsSDK-SPM.git

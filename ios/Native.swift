@@ -405,18 +405,61 @@ struct NativeHome:View {
     @StateObject var model = Travel()
     @AppStorage("audioMode") var audio = "bluetooth"
     @AppStorage("voice") var voice = "yuna"
-    var body:some View {
-        TabView(selection:$model.tab) {
-            Plan().tabItem { Label("길찾기",systemImage:"arrow.triangle.turn.up.right.circle") }.tag(0)
-            Buses(board:true).tabItem { Label("승차 알림",systemImage:"bus.fill") }.tag(1)
-            Buses(board:false).tabItem { Label("하차 알림",systemImage:"stop.circle") }.tag(2)
-            Subway().tabItem { Label("지하철",systemImage:"tram.fill") }.tag(3)
-            Preferences().tabItem { Label("설정",systemImage:"gearshape") }.tag(4)
+    private let labels = ["길찾기","승차 알림","하차 알림","지하철","설정"]
+    private let icons = ["location.north.circle.fill","bus.fill","stop.circle.fill","tram.fill","gearshape.fill"]
+    @ViewBuilder private func visible(_ tab:Int) -> some View {
+        switch tab {
+        case 0: Plan()
+        case 1: Buses(board:true)
+        case 2: Buses(board:false)
+        case 3: Subway()
+        default: Preferences()
         }
-        .tint(.blue)
-        .defaultGlassControls()
+    }
+    var body:some View {
+        VStack(spacing:0) {
+            HStack(alignment:.firstTextBaseline,spacing:8) {
+                Text("LivBus").font(.system(size:30,weight:.heavy,design:.default)).tracking(-1.6)
+                    .foregroundStyle(Color(uiColor:.label))
+                Text(str(Bundle.main.infoDictionary?["CFBundleShortVersionString"]))
+                    .font(.system(size:13,weight:.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    Task { await model.load(); await model.refresh() }
+                } label: {
+                    Image(systemName:"arrow.clockwise").font(.system(size:18,weight:.semibold))
+                        .frame(width:42,height:42)
+                        .background(Color(uiColor:.secondarySystemBackground),in:Circle())
+                }.buttonStyle(.plain).accessibilityLabel("새로고침")
+            }.padding(.horizontal,20).padding(.top,8).padding(.bottom,10)
+            visible(model.tab)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        .background(Color(uiColor:.systemBackground).ignoresSafeArea())
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            HStack(spacing:2) {
+                ForEach(labels.indices,id:\.self) { i in
+                    Button { model.tab = i } label: {
+                        VStack(spacing:4) {
+                            Image(systemName:icons[i]).font(.system(size:21,weight:.semibold))
+                            Text(labels[i]).font(.system(size:10,weight:.bold)).lineLimit(1)
+                        }
+                        .foregroundStyle(model.tab == i ? Color(hex:"#386DE8") : Color(uiColor:.secondaryLabel))
+                        .frame(maxWidth:.infinity,minHeight:52)
+                        .background(model.tab == i ? Color(hex:"#386DE8").opacity(0.09) : .clear,in:Capsule())
+                        .contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(model.tab == i ? .isSelected : [])
+                }
+            }
+            .padding(5)
+            .background(.regularMaterial,in:Capsule())
+            .overlay(Capsule().stroke(Color(uiColor:.separator).opacity(0.45),lineWidth:1))
+            .shadow(color:.black.opacity(0.08),radius:10,y:3)
+            .padding(.horizontal,14).padding(.bottom,4)
+        }
+        .tint(Color(hex:"#386DE8"))
         .fullScreenCover(isPresented:Binding(get:{ model.trip != nil },set:{ if !$0 { model.stop() } })) {
-            ActiveRide().defaultGlassControls()
+            ActiveRide()
         }
         .environmentObject(model)
         .task { await model.load() }
@@ -463,7 +506,7 @@ struct Preferences:View {
                     Button("위젯 새로고침") { m.publishFavorites(); WidgetCenter.shared.reloadTimelines(ofKind:"LivBusFavoriteArrival") }.glassButtons()
                 }
                 Text("LivBus "+str(Bundle.main.infoDictionary?["CFBundleShortVersionString"]))
-            }.navigationTitle("설정")
+            }.navigationTitle("설정").toolbar(.hidden,for:.navigationBar)
         }
     }
 }
@@ -599,7 +642,7 @@ struct Buses:View {
                         }
                     }
                 }
-            }.navigationTitle(board ? "승차 알림":"하차 알림")
+            }.navigationTitle(board ? "승차 알림":"하차 알림").toolbar(.hidden,for:.navigationBar)
             .task { cities = (try? await request("api/bus",["action":"cities"]))?["items"] as? [Record] ?? [] }
         }
     }
@@ -691,7 +734,7 @@ struct Subway:View {
                 } else {
                     Button("노선도 다시 불러오기") { Task { await m.load() } }.glassButtons()
                 }
-            }.navigationTitle("지하철")
+            }.navigationTitle("지하철").toolbar(.hidden,for:.navigationBar)
             .onChange(of:region) { _,value in line = m.graph.lines.firstIndex { area($0.name) == value } ?? 0 }
             .sheet(item:$selected) { stop in Station(stop:stop,line:$line) }
         }

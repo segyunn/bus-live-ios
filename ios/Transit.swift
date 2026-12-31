@@ -242,7 +242,7 @@ struct Plan:View {
                         Button("안내 시작") { m.start(results[i][0],legs:Array(results[i].dropFirst())) }.glassButtons()
                     }
                 }
-            }.navigationTitle("길찾기")
+            }.navigationTitle("길찾기").toolbar(.hidden,for:.navigationBar)
             .onChange(of:m.points) { _,_ in reset() }
             .onChange(of:mode) { _,_ in reset() }
             .sheet(isPresented:Binding(get:{picking != nil},set:{if !$0 { picking = nil }})) {
