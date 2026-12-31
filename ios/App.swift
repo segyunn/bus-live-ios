@@ -509,7 +509,8 @@ struct BusWeb: UIViewRepresentable {
                 parts.append("빠른 하차는 \(exit)입니다.")
             }
             if includeStation, !parts.isEmpty, let name = data["guidanceTarget"] as? String, !name.isEmpty {
-                parts.insert("내리실 역은 \(name.hasSuffix("역") ? name : name + "역")입니다.", at: 0)
+                let base = name.hasSuffix("역") ? String(name.dropLast()).trimmingCharacters(in: .whitespaces) : name
+                parts.insert("하차역은 \(base) 역입니다.", at: 0)
             }
             return parts.joined(separator: " ")
         }
@@ -637,6 +638,7 @@ struct BusWeb: UIViewRepresentable {
             utterance.voice = koreanVoice()
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
             utterance.pitchMultiplier = 1.0
+            utterance.volume = 1.0
             activeUtterance = utterance
             speech.speak(utterance)
         }
