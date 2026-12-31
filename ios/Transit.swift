@@ -129,6 +129,7 @@ extension Graph {
     }
 }
 struct PlacePicker:View {
+    @EnvironmentObject var model:Travel
     let graph:Graph
     let select:(Stop)->Void
     @State var query = ""
@@ -138,6 +139,9 @@ struct PlacePicker:View {
         NavigationStack {
             List {
                 if !note.isEmpty { Text(note) }
+                ForEach(model.places.keys.sorted(),id:\.self) { key in
+                    if let saved = model.places[key] { Button(key+" · "+saved.name) { select(saved) } }
+                }
                 ForEach(places) { place in Button(place.name) { select(place) } }
                 ForEach(graph.stops.filter { query.isEmpty || $0.name.contains(query) }) { stop in
                     Button { select(stop) } label: {
@@ -187,7 +191,11 @@ struct Plan:View {
                     if mode == "rail" {
                         guard a.id >= 0,b.id >= 0 else { note = "장소는 버스 또는 혼합을 선택해 주세요"; return }
                         options = [m.graph.path(a.id,b.id)]
-                    } else { options = try await m.graph.transit(a,b,mode:mode) }
+                    } else { let seoul = (try? await m.graph.transit(a,b,mode:mode)) ?? []
+                        if seoul.isEmpty {
+                            note = "지역 노선과 환승 지점을 확인하고 있어요"
+                            options = try await BusNetwork.shared.find(a,b,m.graph,mixed:mode == "mixed")
+                        } else { options = seoul } }
                     try Task.checkCancellation()
                     var next:[[Ride]] = []
                     for prefix in choices {
@@ -195,7 +203,7 @@ struct Plan:View {
                     }
                     choices = Array(next.prefix(12))
                 }
-                results = choices
+                results = choices.map { trip in trip.map { r in var copy = r; copy.id = UUID(); return copy } }
                 note = choices.isEmpty ? "안내 가능한 경로가 없어요":""
             } catch { if !Task.isCancelled { note = "경로 조회 실패" } }
         }
@@ -206,7 +214,7 @@ struct Plan:View {
                 Picker("교통수단",selection:$mode) {
                     Text("지하철").tag("rail"); Text("버스").tag("bus"); Text("혼합").tag("mixed")
                 }.pickerStyle(.segmented)
-                if mode != "rail" { Text("서울시 환승 경로 제공 지역").font(.caption) }
+                if mode != "rail" { Text("환승 최대 4회 · 도보 경로 확인 후 거리 표시").font(.caption) }
                 ForEach(0..<3,id:\.self) { i in
                     Button { picking = i } label: {
                         HStack { Text(titles[i]); Spacer(); Text(point(i)?.name ?? "역·장소 선택") }
@@ -223,10 +231,14 @@ struct Plan:View {
                 if !note.isEmpty { Text(note) }
                 ForEach(results.indices,id:\.self) { i in
                     Section("경로 \(i+1) · 환승 \(results[i].count-1)회") {
+                        if let a = point(0),let b = point(2),point(1) == nil {
+                            WalkSummary(rides:results[i],from:a,to:b).id(results[i].first?.id)
+                        }
                         ForEach(results[i]) { ride in
                             VStack(alignment:.leading) {
                                 Text(ride.label).bold().foregroundStyle(Color(hex:ride.color))
                                 Text(ride.stops[ride.board].name+" → "+ride.stops[ride.end!].name)
+                                LegHints(ride:ride,legs:results[i])
                             }
                         }
                         Button("안내 시작") { m.start(results[i][0],legs:Array(results[i].dropFirst())) }.glassButtons()
@@ -243,6 +255,42 @@ struct Plan:View {
                     if stop.id < 0 && mode == "rail" { mode = "mixed" }
                     picking = nil; reset()
                 }
+            }
+        }
+    }
+}
+
+struct LegHints:View {
+    let ride:Ride
+    let legs:[Ride]
+    @State private var info = Guidance()
+    var body:some View {
+        Text(info.summary).font(.caption).foregroundStyle(.secondary).task(id:ride.id) {
+            guard let i = legs.firstIndex(where:{$0.id == ride.id}) else { return }
+            info = await Assist.shared.detail(ride,legs.indices.contains(i+1) ? legs[i+1]:nil)
+        }
+    }
+}
+
+struct PlacesSettings:View {
+    @EnvironmentObject var model:Travel
+    @State var label = ""
+    @State var choosing = false
+    var body:some View {
+        Section("내 장소") {
+            ForEach(model.places.keys.sorted(),id:\.self) { key in
+                if let place = model.places[key] {
+                    Text(key+" · "+place.name).swipeActions {
+                        Button("삭제",role:.destructive) { model.places[key] = nil }
+                    }
+                }
+            }
+            TextField("집, 회사 등 이름",text:$label)
+            Button("장소 선택") { choosing = true }.disabled(label.trimmingCharacters(in:.whitespaces).isEmpty)
+        }.sheet(isPresented:$choosing) {
+            PlacePicker(graph:model.graph) { stop in
+                model.places[label.trimmingCharacters(in:.whitespaces)] = stop
+                label = ""; choosing = false
             }
         }
     }

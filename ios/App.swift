@@ -9,6 +9,7 @@ import UserNotifications
 }
 @MainActor final class Bridge: NSObject, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         var onMotion: ((Double,Double,Double)->Void)?
+        private(set) var latestFix:CLLocation?
         var onFix: (() -> Void)?
         private let location = CLLocationManager()
         private let motion = CMMotionManager()
@@ -53,6 +54,7 @@ import UserNotifications
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
             guard tripTracking && (gpsTracking || UIApplication.shared.applicationState == .background),
                   let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
+            latestFix = fix
             onFix?()
 
         }

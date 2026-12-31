@@ -95,8 +95,31 @@ func minute() -> Int {
 }
 @MainActor final class Travel: ObservableObject {
     let engine = Bridge()
+    @Published var places:[String:Stop] = (try? JSONDecoder().decode([String:Stop].self,from:UserDefaults.standard.data(forKey:"places.v1") ?? Data())) ?? [:] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(places),forKey:"places.v1") }
+    }
     @Published var graph = Graph()
     @Published var tab = 0
+    @Published var guidance = Guidance()
+    private var guidanceJob:Task<Void,Never>?
+    func updateGuidance() {
+        guidanceJob?.cancel()
+        guidance = Guidance()
+        guard let ride = trip,ride.rail,let end = ride.end else { return }
+        let next = remaining.first
+        guidanceJob = Task {
+            let info = await Assist.shared.detail(ride,next)
+            guard !Task.isCancelled,trip?.id == ride.id,trip?.end == end else { return }
+            guidance = info
+            var payload = info.payload
+            payload["guidanceTarget"] = ride.stops[end].name
+            payload["guidanceUpdate"] = true
+            payload["rail"] = true
+            payload["boarding"] = ride.waiting
+            payload["sound"] = sound
+            engine.receive(payload)
+        }
+    }
     @Published var trip:Ride?
     @Published var remaining:[Ride] = []
     @Published var current:Int?
@@ -139,12 +162,15 @@ func minute() -> Int {
         trip = ride
         motion = MotionRide(); motion.position = max(0,ride.board)
         engine.receive(["motion":ride.rail && !ride.waiting && !ride.times.isEmpty])
-        engine.receive(["trackingActive":!UserDefaults.standard.bool(forKey:"hideLive")])
+        engine.receive(["trackingActive":ride.vehicle == "GPS" || !UserDefaults.standard.bool(forKey:"hideLive")])
+        if ride.vehicle == "GPS" { engine.receive(["gpsTracking":true]) }
         engine.receive(["alarmStart":true,"boarding":ride.waiting,"sound":sound])
+        updateGuidance()
         choosing = ride.end == nil && ride.board+1 < ride.stops.count
     }
     var sound:Bool { !UserDefaults.standard.bool(forKey:"mute") }
     func stop() {
+        guidanceJob?.cancel(); guidance = Guidance()
         choosing = false; trip = nil; remaining = []; current = nil; status = ""
         engine.receive(["stop":true])
     }
@@ -207,6 +233,19 @@ func minute() -> Int {
                     }
                 }
                 if index == nil { status = "출발 대기"; return }
+            } else if r.vehicle == "GPS" && !r.rail && !r.waiting {
+                guard let fix = engine.latestFix,fix.horizontalAccuracy <= 65,abs(fix.timestamp.timeIntervalSinceNow)<20 else { status = "GPS 확인 중"; return }
+                let lower = max(0,current ?? r.board)
+                guard lower <= r.target else { return }
+                let high = current == nil ? r.target:min(r.target,lower+4)
+                func distance(_ i:Int)->Double {
+                    let stop = r.stops[i]
+                    return fix.distance(from:CLLocation(latitude:stop.lat,longitude:stop.lon))
+                }
+                guard let nearest = (lower...high).min(by:{distance($0)<distance($1)}),
+                      distance(nearest) <= (nearest == r.target ? 45:150) else { status = "GPS로 경로 확인 중"; return }
+                index = nearest
+                timestamp = fix.timestamp.timeIntervalSince1970*1000
             } else {
                 let json = try await (r.rail ? request("api/metro",["line":r.label]) :
                     request("api/bus",["action":"buspos","cityCode":r.city,"routeId":r.route]))
@@ -219,7 +258,10 @@ func minute() -> Int {
                     if vehicle.isEmpty || (!pinned.isEmpty && pinned != vehicle) { continue }
                     let pos = r.rail ? r.stops.firstIndex(where:{$0.name == str(row["station"])}) : r.stops.firstIndex(where:{$0.id == num(row["ord"])})
                     guard let p = pos, p <= r.target, r.target-p < best else { continue }
-                    if r.rail && pinned.isEmpty && !r.stops.dropFirst(r.target).contains(where:{$0.name == str(row["end"])}) { continue }
+                    if r.rail && pinned.isEmpty {
+                        let goal = r.waiting ? (r.end ?? r.target):r.target
+                        if !r.stops.dropFirst(goal).contains(where:{$0.name == str(row["end"])}) { continue }
+                    }
                     best = r.target-p; index = p; r.vehicle = vehicle
                     moving = r.rail ? num(row["status"]) == 2 : row["in_transit"] as? Bool == true
                     timestamp = (row["at"] ?? json["at"]) as? Double ?? timestamp
@@ -234,15 +276,26 @@ func minute() -> Int {
             let nodes:[RouteDiagram.Node] = (start..<min(start+6,r.stops.count)).map { j in
                 RouteDiagram.Node(name:r.stops[j].name,style:j == r.target ? "bold":"",dot:j == r.target ? "target":"stop",mark:"",chevron:i == j ? "pos-chevron-dot":"",left:j>0,right:j+1<r.stops.count,gap:false,count:"",passed:j<i)
             }
-            let diagram = RouteDiagram(nodes:nodes,bubble:r.vehicle,crowd:"",crowdColor:"",ratio:0.5,passed:Double(i-start)/Double(max(1,nodes.count-1)),main:r.color,line:r.color)
+            var diagram = RouteDiagram(nodes:nodes,bubble:r.vehicle,crowd:"",crowdColor:"",ratio:0.5,passed:Double(i-start)/Double(max(1,nodes.count-1)),main:r.color,line:r.color)
+            diagram.guidance = guidance.summary
+            diagram.boarding = r.waiting
             let encoded = try JSONEncoder().encode(diagram)
-            let transfer = remaining.first.map { next in
+            let transfer = guidance.speech + " " + (remaining.first.map { next in
                 next.stops[next.board].name + "에서 " + next.label + (next.rail ? " " + next.stops[min(next.board+1,next.stops.count-1)].name + " 방면":"번 버스") + "으로 환승하세요."
-            } ?? ""
-            engine.receive(["continues":r.waiting ? r.end != nil : !remaining.isEmpty,"transferNotice":transfer,"key":r.id.uuidString,"number":r.label,"endpoints":r.stops.first!.name+" – "+r.stops.last!.name,
+            } ?? "")
+            var payload:Record = ["continues":r.waiting ? r.end != nil : !remaining.isEmpty,"transferNotice":transfer,"key":r.id.uuidString,"number":r.label,"endpoints":r.stops.first!.name+" – "+r.stops.last!.name,
                 "left":left,"diagram":String(decoding:encoded,as:UTF8.self),"rail":r.rail,"target":r.stops[r.target].name,
                 "boarding":r.waiting,"checkedAt":timestamp,"status":status,"moving":moving,"sound":sound,
-                "live": !UserDefaults.standard.bool(forKey:"hideLive"),"alertSteps":(1...3).filter { !UserDefaults.standard.bool(forKey:"off\($0)") }])
+                "live": !UserDefaults.standard.bool(forKey:"hideLive"),"alertSteps":(1...3).filter { !UserDefaults.standard.bool(forKey:"off\($0)") }]
+            payload.merge(guidance.payload) { _,new in new }
+            if let end = r.end { payload["guidanceTarget"] = r.stops[end].name }
+            let notice = transfer.trimmingCharacters(in:.whitespaces)
+            payload["transferNotice"] = notice
+            if !r.waiting && left == 0 && !notice.isEmpty {
+                payload["arrivalBody"] = r.stops[r.target].name+(r.rail ? " 역":" 정류장")+"에 도착했습니다. "+notice
+                payload["notificationBody"] = notice
+            }
+            engine.receive(payload)
             if left == 0 && !moving && !choosing {
                 if r.waiting && r.end != nil { engine.receive(["boarded":true,"sound":sound]); boarded() }
                 else if let next = remaining.first { start(next,legs:Array(remaining.dropFirst())) }
@@ -308,6 +361,7 @@ struct Preferences:View {
                     Button("미리 듣기") { m.engine.receive(["voicePreview":true]) }.glassButtons()
                     ForEach(1...3,id:\.self) { step in StepSetting(step:step) }
                 }
+                PlacesSettings()
                 Section("즐겨찾기") {
                     ForEach(m.saved) { ride in
                         Button(ride.label+" · "+ride.stops[max(0,ride.board)].name) { m.start(ride) }
@@ -339,6 +393,7 @@ struct ActiveRide:View {
                         Text(r.stops[r.target].name + (r.waiting ? " 승차":" 하차")).font(.title2.bold())
                         if let i = m.current { Text("\(max(0,r.target-i))개 전").font(.title.bold()).monospacedDigit() }
                         Text(m.status)
+                        if !m.guidance.summary.isEmpty { Text(m.guidance.summary).font(.subheadline).foregroundStyle(.secondary) }
                         if r.rail && !r.waiting && !r.times.isEmpty {
                             Menu("위치 수정") {
                                 ForEach(max(0,r.board)..<r.target,id:\.self) { i in
@@ -370,7 +425,7 @@ struct ActiveRide:View {
                 .sheet(isPresented:$m.choosing) {
                     NavigationStack {
                         List(r.stops.indices.filter { $0 > r.board && $0 > (m.current ?? -1) },id:\.self) { i in
-                            Button(r.stops[i].name) { if !r.serviceDay.isEmpty { m.trip?.times = Array(r.times.prefix(1)) }; m.trip?.end = i; m.choosing = false }
+                            Button(r.stops[i].name) { if !r.serviceDay.isEmpty { m.trip?.times = Array(r.times.prefix(1)) }; m.trip?.end = i; m.updateGuidance(); m.choosing = false }
                         }.navigationTitle("하차 알림 설정").toolbar { Button("닫기") { m.choosing = false } }
                     }
                 }
@@ -382,7 +437,16 @@ struct RouteMap:View {
     let stops:[Stop]
     var selected:Int?
     var choose:((Stop)->Void)? = nil
+    @State private var fallback = false
     var body:some View {
+        if NativeKakao.ready && !fallback && choose == nil {
+            VStack {
+                NativeKakao(stops:stops.filter { $0.lat>0 && $0.lon>0 },selected:selected) { fallback = true }.id(selected)
+                Button("정류장 표시 지도") { fallback = true }.glassButtons()
+            }
+        } else { standard }
+    }
+    private var standard:some View {
         Map {
             MapPolyline(coordinates:stops.map(\.point)).stroke(.teal,lineWidth:4)
             ForEach(stops) { stop in
@@ -421,6 +485,7 @@ struct Buses:View {
                         Text(str(cities[i]["cityname"])).tag(str(cities[i]["citycode"]))
                     }
                 }.onChange(of:city) { _,_ in routes = [] }
+                if board { NavigationLink("정류장으로 검색") { BoardSearch(city:city) } }
                 HStack {
                     TextField("버스 번호",text:$query).onSubmit { Task { await search() } }
                     Button("검색") { Task { await search() } }.glassButtons()
@@ -468,6 +533,7 @@ struct BusStops:View {
             if !error.isEmpty { Text(error) }
             Picker("차량",selection:$vehicle) {
                 Text("자동 선택").tag("")
+                if !board { Text("내 위치로 추적").tag("GPS") }
                 ForEach(buses.indices,id:\.self) { i in
                     let bus = buses[i]
                     let name = stops.first(where:{$0.id == num(bus["ord"])})?.name ?? ""
@@ -539,6 +605,7 @@ struct Station:View {
     @Environment(\.dismiss) var dismiss
     let stop:Stop
     @Binding var line:Int
+    @State var expanded = Set<String>()
     @State var times = false
     @State var day = 0
     @State var rows:[Ride] = []
@@ -596,7 +663,10 @@ struct Station:View {
                     Picker("요일",selection:$day) { Text("평일").tag(0); Text("토요일").tag(1); Text("휴일").tag(2) }.pickerStyle(.segmented)
                 }
                 if !note.isEmpty { Text(note) }
-                ForEach(rows) { r in
+                ForEach(Array(Set(rows.map { $0.stops[$0.board+1].name })).sorted(),id:\.self) { name in
+                    let group = rows.filter { $0.stops[$0.board+1].name == name }
+                    Section(name+" 방면") {
+                    ForEach(Array(group.prefix(expanded.contains(name) ? group.count:2))) { r in
                     Button {
                         dismiss()
                         Task { @MainActor in
@@ -615,6 +685,13 @@ struct Station:View {
                             Image(systemName:"bell")
                         }
                     }.disabled(times && day != today).glassButtons()
+                    }
+                    if group.count>2 {
+                        Button(expanded.contains(name) ? "접기":times ? "전체 시간표 보기":"더보기") {
+                            if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
+                        }.glassButtons()
+                    }
+                    }
                 }
             }.navigationTitle(stop.name).toolbar { Button("닫기") { dismiss() } }
             .onChange(of:line) { _,_ in rows = [] }.onChange(of:times) { _,_ in rows = [] }.onAppear { day = today }

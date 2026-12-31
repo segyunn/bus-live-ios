@@ -6,18 +6,23 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '85'
-    MARKETING_VERSION: '1.6.8'
+    CURRENT_PROJECT_VERSION: '86'
+    MARKETING_VERSION: '1.6.9'
+packages:
+  KakaoMapsSDK-SPM:
+    url: https://github.com/kakao-mapsSDK/KakaoMapsSDK-SPM.git
+    revision: "f4d72bc1f1508032ce71b4fce8e7964f066537e4"
 targets:
   LivBus:
     type: application
     platform: iOS
-    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, Native.swift, Transit.swift, MotionRide.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
+    sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, Native.swift, Transit.swift, MotionRide.swift, Network.swift, Lookup.swift, Assist.swift, AssistData.json, Kakao.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
     info:
       path: AppInfo.plist
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
+        KakaoNativeAppKey: "$(LIVBUS_MAP_KEY)"
         CFBundleName: LivBus
         CFBundleDisplayName: LivBus
         UIBackgroundModes: [location, audio]
@@ -32,6 +37,7 @@ targets:
         INFOPLIST_KEY_NSMotionUsageDescription: 지하철의 출발과 정차를 감지해 현재 역을 맞춰요.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     dependencies:
+      - package: KakaoMapsSDK-SPM
       - target: LivBusStatusWidget
         embed: true
   LivBusStatusWidget:

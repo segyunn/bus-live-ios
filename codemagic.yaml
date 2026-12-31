@@ -5,6 +5,8 @@ workflows:
     max_build_duration: 20
     environment:
       xcode: latest
+      groups:
+        - livbus_ios
     scripts:
       - name: XcodeGen 설치
         script: |
@@ -28,7 +30,10 @@ workflows:
           BUILD_DIR="${TMPDIR:-/tmp}/LivBusDerivedData"
           rm -rf "$BUILD_DIR" Payload
           rm -f LivBus_*.ipa LivBus_*.api
-          xcodebuild -project LivBus.xcodeproj -scheme LivBus -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$BUILD_DIR" CODE_SIGNING_ALLOWED=NO build
+          umask 077
+          printf 'LIVBUS_MAP_KEY = %s\n' "${KAKAO_NATIVE_APP_KEY:-}" > "$BUILD_DIR.xcconfig"
+          trap 'rm -f "$BUILD_DIR.xcconfig"' EXIT
+          xcodebuild -xcconfig "$BUILD_DIR.xcconfig" -project LivBus.xcodeproj -scheme LivBus -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$BUILD_DIR" CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -R "$BUILD_DIR/Build/Products/Release-iphoneos/LivBus.app" Payload/
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/LivBus.app/Info.plist)
