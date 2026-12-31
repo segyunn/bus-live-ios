@@ -221,7 +221,7 @@
     } else {
       fastExit = positions(fastData?.alight?.(line, name, toward));
     }
-    return { doorSide, fastExit, fastTransfer, guidanceTarget: name };
+    return { doorSide: boarding ? '' : doorSide, fastExit, fastTransfer, guidanceTarget: name };
   }
 
   function guidanceParts({doorSide, fastExit, fastTransfer}) {
@@ -243,10 +243,10 @@
   }
 
   // 알림 배너는 TTS 문장 대신 필요한 항목만 짧게 표시해요.
-  function notificationSummary({ target, number, rail, boarding, left, moving, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
+  function notificationSummary({ target, number, rail, boarding, left, moving, etaSeconds, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
     const route = rail ? number : number + '번';
     const mode = boarding ? '승차알림' : '하차알림';
-    const heading = left === 0 ? '도착' : left === 1 && moving ? '곧 도착' : `${left}개 전`;
+    const heading = left === 0 ? '도착' : Number.isFinite(etaSeconds) && etaSeconds > 0 && etaSeconds <= 180 ? '곧 도착' : `${left}개 전`;
     const title = `${target || route} ${heading}`;
     const parts = [];
     if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
@@ -323,6 +323,18 @@
       diagram.targetTransfers = marks(targetStation);
     }
     const checkedAt = found.fetched_at || 0;
+    let etaSeconds = null;
+    if (rail && typeof metroTimetableEta === 'function') {
+      const timetable = metroTimetableEta(found.veh_no, state.targetOrd);
+      const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
+      const minutes = timetable?.minutes ?? estimate?.minutes;
+      if (Number.isFinite(minutes) && minutes >= 0) etaSeconds = minutes * 60;
+    } else if (!rail && typeof liveEtas !== 'undefined') {
+      const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
+      const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
+      if (entry && !entry.estimated && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000)
+        etaSeconds = Math.max(0, Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000));
+    }
     const eta = text('#live-main-info .remain-time');
     const { speechTarget, displayTarget } = stationNames(targetName, rail);
     if (rail) diagram.displayTarget = displayTarget;
@@ -343,12 +355,12 @@
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
-      boarding,
+      boarding, etaSeconds,
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
-      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving,
+      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving, etaSeconds,
         doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }),
       moving,
       fastExit: fastTransfer ? "" : fastExit,
