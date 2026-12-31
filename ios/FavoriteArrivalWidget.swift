@@ -43,6 +43,7 @@ struct FavoriteArrival: Identifiable {
     var label: String
     var time: Date?
     var remaining: Int?
+    var express: Bool = false
 }
 struct FavoriteArrivalEntry: TimelineEntry {
     var date: Date
@@ -52,6 +53,7 @@ struct FavoriteArrivalEntry: TimelineEntry {
     var rows: [FavoriteArrival]
     var checked: Date?
     var message: String
+    var direction: String = ""
 }
 struct FavoriteArrivalProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> FavoriteArrivalEntry {
@@ -94,8 +96,9 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         var way: String?
         var seconds: Double
         var at: Double
+        var express: Bool?
     }
-    private struct BusResponse: Decodable { var items: [BusRow]? }
+    private struct BusResponse: Decodable { var items: [BusRow]?; var at: Double? }
     private struct BusRow: Decodable {
         var routeNo: String
         var routeId: String
@@ -135,6 +138,7 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         guard let favorite = WidgetFavorite.decode(config.favoriteCode).first(where: { $0.label == config.favorite }) else { return entry }
         let name = favorite.station, line = clean(favorite.route), rail = favorite.kind == "metro"
         entry.title = name; entry.route = line.isEmpty ? (rail ? "지하철" : "버스") : line; entry.rail = rail
+        entry.direction = clean(favorite.direction)
         var components = URLComponents()
         components.scheme = "https"
         components.host = "chltmddbsbus.vercel.app"
@@ -165,17 +169,18 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
                 }.compactMap { row in
                     let time = Date(timeIntervalSince1970: row.at / 1000 + row.seconds)
                     guard time > now else { return nil }
-                    return FavoriteArrival(id: row.no, label: (line.isEmpty ? row.line + " · " : "") + (row.end.hasSuffix("행") ? row.end : row.end + "행"), time: time, remaining: nil)
+                    return FavoriteArrival(id: row.no, label: (line.isEmpty ? row.line + " · " : "") + (row.end.hasSuffix("행") ? row.end : row.end + "행"), time: time, remaining: nil, express: row.express == true)
                 }
                 entry.checked = (result.rows ?? []).filter { line.isEmpty || normalize($0.line) == normalize(line) }.map { Date(timeIntervalSince1970: $0.at / 1000) }.max()
             } else {
                 let result = try JSONDecoder().decode(BusResponse.self, from: data)
+                let fetched = result.at.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now
                 entry.rows = (result.items ?? []).enumerated().compactMap { index, row in
                     let routeId = clean(favorite.routeId)
                     guard routeId.isEmpty ? (line.isEmpty || row.routeNo == line || row.routeNo == line.replacingOccurrences(of: "번", with: "")) : row.routeId == routeId else { return nil }
-                    return FavoriteArrival(id: "\(row.routeId)-\(index)", label: line.isEmpty ? row.routeNo + "번" : (row.nextStop ?? ""), time: row.sec.flatMap { $0 > 0 ? now.addingTimeInterval($0) : nil }, remaining: row.rem)
+                    return FavoriteArrival(id: "\(row.routeId)-\(index)", label: line.isEmpty ? row.routeNo + "번" : (row.nextStop ?? ""), time: row.sec.flatMap { $0 > 0 ? fetched.addingTimeInterval($0) : nil }, remaining: row.rem)
                 }
-                entry.checked = now
+                entry.checked = fetched
             }
             entry.rows = Array(entry.rows.sorted { ($0.time ?? .distantFuture) < ($1.time ?? .distantFuture) }.prefix(3))
             entry.message = "도착 정보 없음"
@@ -185,34 +190,72 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
 }
 struct FavoriteArrivalWidgetView: View {
     let entry: FavoriteArrivalEntry
+
+    // 색은 노선이 분명하게 지정된 경우에만 사용합니다.
+    private var routeColor: Color {
+        let key = entry.route.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "·", with: "")
+        let colors: [String: String] = [
+            "1호선": "#0052A4", "2호선": "#00A84D", "3호선": "#EF7C1C",
+            "4호선": "#00A5DE", "5호선": "#996CAC", "6호선": "#CD7C2F",
+            "7호선": "#747F00", "8호선": "#E6186C", "9호선": "#BDB092",
+            "수인분당선": "#E6B500", "경의중앙선": "#77C4A3", "공항철도": "#0090B5",
+            "경춘선": "#0C8E72", "신분당선": "#D4003B", "서해선": "#8FC31F",
+            "인천1호선": "#7CA8D5", "인천2호선": "#ED8B45"
+        ]
+        return Color(hex: colors[key] ?? "#388278")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: entry.rail ? "tram.fill" : "bus.fill")
-                Text(entry.route.isEmpty ? "LivBus" : entry.route).lineLimit(1).minimumScaleFactor(0.65)
-            }.font(.headline).foregroundStyle(.teal)
-            Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2).fill(routeColor).frame(width: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.route.isEmpty ? "LivBus" : entry.route)
+                        .font(.system(size: 13, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(entry.title).font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                    if !entry.direction.isEmpty {
+                        Text(entry.direction.contains("방면") ? entry.direction : entry.direction + " 방면")
+                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: entry.direction.isEmpty ? 37 : 48, alignment: .top)
+            .foregroundStyle(.white)
+
             if entry.rows.isEmpty {
                 Spacer(minLength: 2)
-                Text(entry.message).font(.caption).foregroundStyle(.secondary)
+                Text(entry.message).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
             } else {
-                ForEach(entry.rows.prefix(2)) { row in
-                    HStack(spacing: 3) {
-                        Text(row.label.isEmpty ? (entry.rail ? "열차" : "버스") : row.label).font(.caption).lineLimit(1)
-                        Spacer(minLength: 0)
+                ForEach(Array(entry.rows.prefix(2).enumerated()), id: \.element.id) { index, row in
+                    if index > 0 { Rectangle().fill(.white.opacity(0.25)).frame(height: 0.5).padding(.vertical, 4) }
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if let time = row.time {
-                            Text(time, style: .time).font(.subheadline.bold()).monospacedDigit()
+                            Text(time, style: .time).font(.system(size: index == 0 ? 20 : 16, weight: .bold)).monospacedDigit().lineLimit(1)
                         } else if let remaining = row.remaining {
-                            Text(remaining == 0 ? "곧 도착" : "\(remaining)개 전").font(.caption.bold())
+                            Text(remaining == 0 ? "곧 도착" : "\(remaining)개 전").font(.system(size: index == 0 ? 16 : 13, weight: .bold)).lineLimit(1)
                         }
+                        if row.express {
+                            Text("급행").font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 3).padding(.vertical, 1)
+                                .background(routeColor, in: RoundedRectangle(cornerRadius: 3))
+                        }
+                        Spacer(minLength: 0)
+                    }.foregroundStyle(.white)
+                    if !row.label.isEmpty {
+                        Text(row.label).font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.76)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }
             }
             Spacer(minLength: 0)
             if let checked = entry.checked {
-                HStack(spacing: 2) { Text("조회"); Text(checked, style: .time) }.font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 2) { Text("조회"); Text(checked, style: .time) }
+                    .font(.system(size: 9)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
-        }.containerBackground(.fill.tertiary, for: .widget)
+        }
+        .containerBackground(Color.black, for: .widget)
     }
 }
 struct FavoriteArrivalWidget: Widget {
