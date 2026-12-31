@@ -6,8 +6,8 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '83'
-    MARKETING_VERSION: '1.6.6'
+    CURRENT_PROJECT_VERSION: '93'
+    MARKETING_VERSION: '1.7.0'
 targets:
   LivBus:
     type: application
@@ -24,7 +24,7 @@ targets:
         UIAppFonts: [Pretendard-SemiBold.otf]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: kr.buspreview.live
+        PRODUCT_BUNDLE_IDENTIFIER: livbus.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: LivBus
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
@@ -50,7 +50,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: kr.buspreview.live.widget
+        PRODUCT_BUNDLE_IDENTIFIER: livbus.app.widget
         SKIP_INSTALL: YES
 schemes:
   LivBus:
