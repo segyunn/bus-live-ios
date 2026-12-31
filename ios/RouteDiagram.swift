@@ -278,6 +278,28 @@ struct RouteCard: View {
                         .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
+                // 역 원의 테두리에도 선과 같은 빛을 입혀요. 지나온 역은 제외해요.
+                if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
+                    wave(slot: slot, width: geometry.size.width)
+                        .mask {
+                            ZStack {
+                                ForEach(diagram.nodes.indices, id: \.self) { i in
+                                    let node = diagram.nodes[i]
+                                    let x = slot * (CGFloat(i) + 0.5)
+                                    if !node.passed && node.chevron != "dot" {
+                                        if node.dot == "end" {
+                                            Circle().strokeBorder(.white, lineWidth: 3.5).frame(width: 16, height: 16).position(x: x, y: dotY)
+                                        } else if node.dot == "target" || node.dot == "alert" || node.dot == "arrive" {
+                                            Circle().strokeBorder(.white, lineWidth: 2.5).frame(width: 19, height: 19).position(x: x, y: dotY)
+                                        } else if node.dot == "" {
+                                            Circle().strokeBorder(.white, lineWidth: 2.8).frame(width: 13, height: 13).position(x: x, y: dotY)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .allowsHitTesting(false)
+                }
                 if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }) {
                     let between = diagram.nodes[index].chevron == "between"
                     let x = slot * (CGFloat(index) + 0.5 + (between ? diagram.ratio : 0))
@@ -358,7 +380,9 @@ struct RouteCard: View {
     @ViewBuilder private func wave(slot: CGFloat, width: CGFloat) -> some View {
         let endOfTrack = min(lineEnd(slot: slot, width: width),
                              width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))))
-        let start = min(endOfTrack, max(0, width * CGFloat(diagram.waveStart ?? diagram.passed)))
+        let markerIndex = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty })
+        let marker = markerIndex.map { i in slot * (CGFloat(i) + 0.5 + (diagram.nodes[i].chevron == "between" ? CGFloat(diagram.ratio) : 0)) } ?? width * CGFloat(diagram.passed)
+        let start = min(endOfTrack, max(marker, width * CGFloat(diagram.waveStart ?? diagram.passed)))
         let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
         let length = end - start
         let beam = min(240, width * 0.4)
@@ -373,13 +397,13 @@ struct RouteCard: View {
                     .init(color: .white.opacity(0.18), location: 0.65),
                     .init(color: .clear, location: 1)
                 ], startPoint: .leading, endPoint: .trailing)
-                .frame(width: beam, height: 5)
+                .frame(width: beam, height: 24)
                 .offset(x: length * 0.28)
                 .id(tick)
                 .transition(.asymmetric(insertion: .offset(x: -(length * 0.78 + beam / 2), y: 0),
                                         removal: .opacity))
             }
-            .frame(width: length, height: 5)
+            .frame(width: length, height: 24)
             .clipped()
             .animation(.linear(duration: 2), value: tick)
             .position(x: start + length / 2, y: dotY)
