@@ -1,5 +1,5 @@
 (() => {
-  if (location.hostname !== 'chltmddbsbus.vercel.app') return;
+  if (location.hostname !== 'livbus.vercel.app') return;
   let wasTracking = false, wasGps = false;
   let wasMotion = false;
   const send = value => window.webkit.messageHandlers.livBus.postMessage(value);

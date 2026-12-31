@@ -45,7 +45,7 @@ struct Root: View {
 }
 
 struct BusWeb: UIViewRepresentable {
-    static let host = "chltmddbsbus.vercel.app"
+    static let host = "livbus.vercel.app"
     let nav: Nav
     func makeCoordinator() -> Bridge { Bridge(nav) }
     func makeUIView(context: Context) -> WKWebView {
