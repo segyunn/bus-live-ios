@@ -380,7 +380,7 @@ struct RouteCard: View {
                              width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))))
         let markerIndex = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty })
         let marker = markerIndex.map { i in slot * (CGFloat(i) + 0.5 + (diagram.nodes[i].chevron == "between" ? CGFloat(diagram.ratio) : 0)) } ?? width * CGFloat(diagram.passed)
-        let start = min(endOfTrack, max(marker, width * CGFloat(diagram.waveStart ?? diagram.passed)))
+        let start = min(endOfTrack, max(marker + 8, width * CGFloat(diagram.waveStart ?? diagram.passed)))
         let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
         let length = end - start
         let beam = min(240, width * 0.4)
