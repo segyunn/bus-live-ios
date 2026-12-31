@@ -373,38 +373,32 @@ func minute() -> Int {
     }
 }
 
+// Keep controls legible on the grouped backgrounds used throughout the app.
+struct QuietActionStyle:ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.primary)
+            .padding(.horizontal,10)
+            .padding(.vertical,6)
+            .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:10))
+            .opacity(configuration.isPressed ? 0.65:1)
+            .animation(.easeOut(duration:0.15),value:configuration.isPressed)
+    }
+}
 extension View {
-    @ViewBuilder func defaultGlassControls() -> some View {
-        if #available(iOS 26,*) { self.buttonStyle(.glass) }
-        else { self.buttonStyle(.bordered) }
-    }
-    @ViewBuilder func glassButtons() -> some View {
-        if #available(iOS 26,*) { self.buttonStyle(.glass) }
-        else { self.buttonStyle(.bordered) }
-    }
+    func defaultGlassControls() -> some View { self.buttonStyle(.automatic) }
+    func glassButtons() -> some View { self.buttonStyle(QuietActionStyle()) }
 }
 struct GlassSegments<Value:Hashable>:View {
     let title:String
     @Binding var selection:Value
     let options:[(String,Value)]
     var body:some View {
-        HStack(spacing:6) {
+        Picker(title,selection:$selection) {
             ForEach(options.indices,id:\.self) { i in
-                let option = options[i]
-                if #available(iOS 26,*) {
-                    if selection == option.1 {
-                        Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
-                            .buttonStyle(.glassProminent).accessibilityAddTraits(.isSelected)
-                    } else {
-                        Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
-                            .buttonStyle(.glass)
-                    }
-                } else {
-                    Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
-                        .buttonStyle(.bordered).tint(selection == option.1 ? .teal : .secondary)
-                }
+                Text(options[i].0).tag(options[i].1)
             }
-        }.accessibilityLabel(title)
+        }.pickerStyle(.segmented).labelsHidden()
     }
 }
 struct NativeHome:View {
@@ -419,7 +413,7 @@ struct NativeHome:View {
             Subway().tabItem { Label("지하철",systemImage:"tram.fill") }.tag(3)
             Preferences().tabItem { Label("설정",systemImage:"gearshape") }.tag(4)
         }
-        .tint(.teal)
+        .tint(.blue)
         .defaultGlassControls()
         .fullScreenCover(isPresented:Binding(get:{ model.trip != nil },set:{ if !$0 { model.stop() } })) {
             ActiveRide().defaultGlassControls()
@@ -826,8 +820,8 @@ struct Station:View {
                     }
                     Image(systemName:"bell")
                 }
-            }.disabled(times && (day != today || passed(r))).glassButtons()
-            Button { m.save(r) } label: { Image(systemName:"star") }.glassButtons().accessibilityLabel("즐겨찾기 추가")
+            }.disabled(times && (day != today || passed(r))).buttonStyle(.plain)
+            Button { m.save(r) } label: { Image(systemName:"star") }.buttonStyle(.borderless).accessibilityLabel("즐겨찾기 추가")
         }
     }
     var body:some View {
@@ -845,7 +839,7 @@ struct Station:View {
                     ForEach(0..<3,id:\.self) { i in
                         Button(["출발","경유","도착"][i]) { m.points[i] = stop.id; dismiss(); m.tab = 0 }
                     }
-                }.glassButtons()
+                }
                 GlassSegments(title:"조회",selection:$times,options:[("실시간",false),("시간표",true)])
                 if times {
                     HStack {
@@ -871,7 +865,7 @@ struct Station:View {
                         }
                     }
                 }
-            }.navigationTitle(stop.name).toolbar { Button("닫기") { dismiss() } }
+            }.listStyle(.insetGrouped).navigationTitle(stop.name).toolbar { Button("닫기") { dismiss() } }
             .onChange(of:line) { _,_ in rows = []; expanded = []; past = []; times = regional }
             .onChange(of:times) { _,_ in rows = []; expanded = []; past = [] }
             .onAppear { day = today; times = regional }
