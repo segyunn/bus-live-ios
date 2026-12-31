@@ -120,7 +120,7 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         let route = clean(favorite.routeId)
         guard !city.isEmpty, !route.isEmpty, let ord = favorite.targetOrd else { return "" }
         var c = URLComponents()
-        c.scheme = "https"; c.host = "livbus.vercel.app"; c.path = "/api/bus"
+        c.scheme = "https"; c.host = "chltmddbsbus.vercel.app"; c.path = "/api/bus"
         c.queryItems = [.init(name: "action", value: "stations"), .init(name: "cityCode", value: city), .init(name: "routeId", value: route)]
         guard let url = c.url,
               let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
@@ -141,7 +141,7 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
         entry.direction = clean(favorite.direction)
         var components = URLComponents()
         components.scheme = "https"
-        components.host = "livbus.vercel.app"
+        components.host = "chltmddbsbus.vercel.app"
         if rail {
             guard !name.isEmpty else { return entry }
             components.path = "/api/metro"
