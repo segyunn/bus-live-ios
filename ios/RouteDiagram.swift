@@ -291,7 +291,7 @@ struct RouteCard: View {
                                             Circle().strokeBorder(.white, lineWidth: 3.5).frame(width: 16, height: 16).position(x: x, y: dotY)
                                         } else if node.dot == "target" || node.dot == "alert" || node.dot == "arrive" {
                                             Circle().strokeBorder(.white, lineWidth: 2.5).frame(width: 19, height: 19).position(x: x, y: dotY)
-                                        } else if node.dot == "" {
+                                        } else if node.dot == "stop" {
                                             Circle().strokeBorder(.white, lineWidth: 2.8).frame(width: 13, height: 13).position(x: x, y: dotY)
                                         }
                                     }
