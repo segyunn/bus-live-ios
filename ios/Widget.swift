@@ -25,31 +25,31 @@ struct LivBusStatusWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     IslandLayout.headline(
                         HStack(spacing: 4) {
-                            Image(systemName: context.attributes.icon)
+                            Image(systemName: context.displayTrip.icon)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color.liveRoute(context.state.diagram.line))
                                 .fixedSize()
                                 .accessibilityHidden(true)
-                            RouteNumber(number: context.attributes.number, color: Color.liveRoute(context.state.diagram.line),
-                                        size: IslandLayout.routeSize(context.attributes.number, rail: context.attributes.rail == true),
-                                        unit: context.attributes.unit, fitScale: context.attributes.rail == true ? 0.35 : 0.6)
-                                .layoutPriority(context.attributes.rail == true ? 1 : 0)
+                            RouteNumber(number: context.displayTrip.number, color: Color.liveRoute(context.state.diagram.line),
+                                        size: IslandLayout.routeSize(context.displayTrip.number, rail: context.displayTrip.rail == true),
+                                        unit: context.displayTrip.unit, fitScale: context.displayTrip.rail == true ? 0.35 : 0.6)
+                                .layoutPriority(context.displayTrip.rail == true ? 1 : 0)
                         }, edge: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     IslandLayout.headline(count(context, size: IslandLayout.countSize), edge: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ExpandedIslandDetails(endpoints: context.attributes.endpoints, detail: detail(context),
+                    ExpandedIslandDetails(endpoints: context.displayTrip.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
                                           diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
                                           alternate: context.state.alternate == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
-                CompactBusInformation(number: context.attributes.shortNumber, count: compactCount(context),
+                CompactBusInformation(number: context.displayTrip.shortNumber, count: compactCount(context),
                                       color: Color.liveRoute(context.state.diagram.line), alternate: false,
-                                      rail: context.attributes.rail == true)
+                                      rail: context.displayTrip.rail == true)
             } compactTrailing: {
                 let side = compactDoorSide(context)
                 CompactIslandLabel(text: side ?? compactCount(context), color: side == nil ? countColor(context) : .white)
@@ -57,7 +57,7 @@ struct LivBusStatusWidget: Widget {
             } minimal: {
                 CompactBusInformation(number: nil, count: compactCount(context),
                                       color: Color.liveRoute(context.state.diagram.line), alternate: context.state.alternate == true,
-                                      countColor: countColor(context), rail: context.attributes.rail == true)
+                                      countColor: countColor(context), rail: context.displayTrip.rail == true)
             }
             .contentMargins(.top, IslandLayout.topMargin, for: .expanded)
             .keylineTint(Color.liveRoute(context.state.diagram.line))
@@ -65,9 +65,9 @@ struct LivBusStatusWidget: Widget {
     }
     private func header(_ context: ActivityViewContext<Trip>) -> RouteHeader {
         let count = count(context)
-        return RouteHeader(number: context.attributes.number, endpoints: context.attributes.endpoints,
+        return RouteHeader(number: context.displayTrip.number, endpoints: context.displayTrip.endpoints,
                            highlight: count.highlight, rest: count.rest, detail: detail(context),
-                           numberColor: Color.liveRoute(context.state.diagram.line), unit: context.attributes.unit,
+                           numberColor: Color.liveRoute(context.state.diagram.line), unit: context.displayTrip.unit,
                            guidance: context.state.diagram.guidance ?? "")
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
@@ -81,7 +81,7 @@ struct LivBusStatusWidget: Widget {
     // 기존 3초 alternate 타이머를 이용해 오른쪽 칸만 번갈아 표시해요.
     private func compactDoorSide(_ context: ActivityViewContext<Trip>) -> String? {
         let state = context.state
-        guard context.attributes.rail == true,
+        guard context.displayTrip.rail == true,
               state.left == 1, state.alternate == true, !isStale(context),
               let side = state.doorSide, side == "왼쪽" || side == "오른쪽" else { return nil }
         return side
@@ -148,5 +148,13 @@ private struct CompactBusInformation: View {
         }
         .lineLimit(1)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: alternate)
+    }
+}
+
+private extension ActivityViewContext where Attributes == Trip {
+    var displayTrip: Trip {
+        Trip(number: state.routeNumber ?? attributes.number,
+             endpoints: state.routeEndpoints ?? attributes.endpoints,
+             rail: state.routeRail ?? attributes.rail)
     }
 }
