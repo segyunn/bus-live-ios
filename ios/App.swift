@@ -8,6 +8,7 @@ import UserNotifications
     var body: some Scene { WindowGroup { NativeHome() } }
 }
 @MainActor final class Bridge: NSObject, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+        var onMotion: ((Double,Double,Double)->Void)?
         var onFix: (() -> Void)?
         private let location = CLLocationManager()
         private let motion = CMMotionManager()
@@ -604,6 +605,7 @@ import UserNotifications
                 let mean = self.motionSamples.reduce(0.0) { $0 + $1.size } / count
                 let shake = (self.motionSamples.reduce(0.0) { $0 + ($1.size - mean) * ($1.size - mean) } / count).squareRoot()
                 self.motionSamples = []
+                self.onMotion?(x,y,shake)
 
             }
         }
