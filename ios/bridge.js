@@ -337,7 +337,8 @@
       }
     }
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
-    send({ status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
+    const journey = typeof guide !== 'undefined' && guide?.shown && !guide.plain ? (guide.nativeJourneyId ||= `${Date.now()}-${Math.random().toString(36).slice(2)}`) : null;
+    send({ journey, status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
