@@ -32,7 +32,7 @@ struct GlassTabBar: UIViewRepresentable {
     static let tabs = [
         (name: "nav", title: "길찾기", icon: "location.north.circle.fill"),
         (name: "board", title: "승차 알림", icon: "board.custom"),
-        (name: "route", title: "하차 알림", icon: "bus.fill"),
+        (name: "route", title: "하차 알림", icon: "stop.custom"),
         (name: "metro", title: "지하철", icon: "tram.fill"),
         (name: "settings", title: "설정", icon: "gearshape.fill")
     ]
@@ -63,6 +63,22 @@ struct GlassTabBar: UIViewRepresentable {
         }.withRenderingMode(.alwaysTemplate)
     }
 
+    private static func alightIcon() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 25, height: 25)).image { ctx in
+            let c = ctx.cgContext
+            c.setStrokeColor(UIColor.black.cgColor)
+            c.setLineWidth(2)
+            c.strokeEllipse(in: CGRect(x: 2.5, y: 2.5, width: 20, height: 20))
+            let label = "STOP" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 7, weight: .black),
+                .foregroundColor: UIColor.black
+            ]
+            let size = label.size(withAttributes: attributes)
+            label.draw(at: CGPoint(x: (25-size.width)/2, y: (25-size.height)/2), withAttributes: attributes)
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(nav) }
 
     private static func matchedSymbol(_ name: String) -> UIImage? {
@@ -78,7 +94,7 @@ struct GlassTabBar: UIViewRepresentable {
     func makeUIView(context: Context) -> UITabBar {
         let bar = UITabBar()
         bar.items = Self.tabs.enumerated().map { index, tab in
-            let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : Self.matchedSymbol(tab.icon), tag: index)
+            let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : tab.name == "route" ? Self.alightIcon() : Self.matchedSymbol(tab.icon), tag: index)
             if let font = UIFont(name: "Pretendard-SemiBold", size: 10) {
                 item.setTitleTextAttributes([.font: font], for: .normal)
                 item.setTitleTextAttributes([.font: font], for: .selected)
