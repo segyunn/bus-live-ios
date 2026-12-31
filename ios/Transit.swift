@@ -51,7 +51,7 @@ struct Atlas:View {
     var body:some View {
         Group {
             if let photo { OriginalMap(image:photo,points:dots) { choose(graph.stops[$0]) }.frame(height:360) }
-            else if failed { Button("노선도 다시 받기") { retry += 1 } }
+            else if failed { Button("노선도 다시 받기") { retry += 1 }.glassButtons() }
             else { ProgressView() }
         }.task(id:retry) {
             failed = false
@@ -140,9 +140,9 @@ struct PlacePicker:View {
             List {
                 if !note.isEmpty { Text(note) }
                 ForEach(model.places.keys.sorted(),id:\.self) { key in
-                    if let saved = model.places[key] { Button(key+" · "+saved.name) { select(saved) } }
+                    if let saved = model.places[key] { Button(key+" · "+saved.name) { select(saved) }.glassButtons() }
                 }
-                ForEach(places) { place in Button(place.name) { select(place) } }
+                ForEach(places) { place in Button(place.name) { select(place) }.glassButtons() }
                 ForEach(graph.stops.filter { query.isEmpty || $0.name.contains(query) }) { stop in
                     Button { select(stop) } label: {
                         VStack(alignment:.leading) {
@@ -211,9 +211,7 @@ struct Plan:View {
     var body:some View {
         NavigationStack {
             List {
-                Picker("교통수단",selection:$mode) {
-                    Text("지하철").tag("rail"); Text("버스").tag("bus"); Text("혼합").tag("mixed")
-                }.pickerStyle(.segmented)
+                GlassSegments(title:"교통수단",selection:$mode,options:[("지하철","rail"),("버스","bus"),("혼합","mixed")])
                 if mode != "rail" { Text("환승 최대 4회 · 도보 경로 확인 후 거리 표시").font(.caption) }
                 ForEach(0..<3,id:\.self) { i in
                     Button { picking = i } label: {
@@ -281,12 +279,12 @@ struct PlacesSettings:View {
             ForEach(model.places.keys.sorted(),id:\.self) { key in
                 if let place = model.places[key] {
                     Text(key+" · "+place.name).swipeActions {
-                        Button("삭제",role:.destructive) { model.places[key] = nil }
+                        Button("삭제",role:.destructive) { model.places[key] = nil }.glassButtons()
                     }
                 }
             }
             TextField("집, 회사 등 이름",text:$label)
-            Button("장소 선택") { choosing = true }.disabled(label.trimmingCharacters(in:.whitespaces).isEmpty)
+            Button("장소 선택") { choosing = true }.glassButtons().disabled(label.trimmingCharacters(in:.whitespaces).isEmpty)
         }.sheet(isPresented:$choosing) {
             PlacePicker(graph:model.graph) { stop in
                 model.places[label.trimmingCharacters(in:.whitespaces)] = stop

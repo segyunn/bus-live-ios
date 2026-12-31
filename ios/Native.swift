@@ -383,6 +383,30 @@ extension View {
         else { self.buttonStyle(.bordered) }
     }
 }
+struct GlassSegments<Value:Hashable>:View {
+    let title:String
+    @Binding var selection:Value
+    let options:[(String,Value)]
+    var body:some View {
+        HStack(spacing:6) {
+            ForEach(options.indices,id:\.self) { i in
+                let option = options[i]
+                if #available(iOS 26,*) {
+                    if selection == option.1 {
+                        Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
+                            .buttonStyle(.glassProminent).accessibilityAddTraits(.isSelected)
+                    } else {
+                        Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
+                            .buttonStyle(.glass)
+                    }
+                } else {
+                    Button { selection = option.1 } label: { Text(option.0).frame(maxWidth:.infinity) }
+                        .buttonStyle(.bordered).tint(selection == option.1 ? .teal : .secondary)
+                }
+            }
+        }.accessibilityLabel(title)
+    }
+}
 struct NativeHome:View {
     @StateObject var model = Travel()
     @AppStorage("audioMode") var audio = "bluetooth"
@@ -437,7 +461,7 @@ struct Preferences:View {
                 PlacesSettings()
                 Section("즐겨찾기") {
                     ForEach(m.saved) { ride in
-                        Button(ride.label+" · "+ride.stops[max(0,ride.target)].name) { m.start(ride) }
+                        Button(ride.label+" · "+ride.stops[max(0,ride.target)].name) { m.start(ride) }.glassButtons()
                     }.onDelete { m.saved.remove(atOffsets:$0) }
                 }
                 Section("위젯") {
@@ -482,8 +506,8 @@ struct ActiveRide:View {
                             Text("환승 · "+next.label+" "+next.stops[next.board].name+" 승차")
                         }
                         HStack {
-                            Button("하차 위치") { m.choosing = true }
-                            if r.waiting { Button("탑승 완료") { m.boarded() } }
+                            Button("하차 위치") { m.choosing = true }.glassButtons()
+                            if r.waiting { Button("탑승 완료") { m.boarded() }.glassButtons() }
                             Button("저장",systemImage:"star") {
                                 m.save(r)
                             }.labelStyle(.iconOnly)
@@ -532,7 +556,7 @@ struct RouteMap:View {
                 Annotation(stop.name,coordinate:stop.point) {
                     Button { choose?(stop) } label: {
                         Circle().fill(stop.id == selected ? Color.orange:Color.teal).frame(width:16,height:16).overlay(Circle().stroke(.white,lineWidth:2))
-                    }.buttonStyle(.plain).accessibilityLabel(stop.name)
+                    }.glassButtons().accessibilityLabel(stop.name)
                 }
             }
         }
@@ -666,12 +690,12 @@ struct Subway:View {
                         ForEach(ids.compactMap { $0 as? Int },id:\.self) { id in
                             let stop = m.graph.stops[id]
                             if query.isEmpty || stop.name.contains(query) {
-                                Button(stop.name+" · "+m.graph.lines[i].name) { line = i; selected = stop }
+                                Button(stop.name+" · "+m.graph.lines[i].name) { line = i; selected = stop }.glassButtons()
                             }
                         }
                     }
                 } else {
-                    Button("노선도 다시 불러오기") { Task { await m.load() } }
+                    Button("노선도 다시 불러오기") { Task { await m.load() } }.glassButtons()
                 }
             }.navigationTitle("지하철")
             .onChange(of:region) { _,value in line = m.graph.lines.firstIndex { area($0.name) == value } ?? 0 }
@@ -802,8 +826,8 @@ struct Station:View {
                     }
                     Image(systemName:"bell")
                 }
-            }.disabled(times && (day != today || passed(r))).buttonStyle(.borderless)
-            Button { m.save(r) } label: { Image(systemName:"star") }.buttonStyle(.borderless).accessibilityLabel("즐겨찾기 추가")
+            }.disabled(times && (day != today || passed(r))).glassButtons()
+            Button { m.save(r) } label: { Image(systemName:"star") }.glassButtons().accessibilityLabel("즐겨찾기 추가")
         }
     }
     var body:some View {
@@ -822,14 +846,14 @@ struct Station:View {
                         Button(["출발","경유","도착"][i]) { m.points[i] = stop.id; dismiss(); m.tab = 0 }
                     }
                 }.glassButtons()
-                Picker("조회",selection:$times) { Text("실시간").tag(false); Text("시간표").tag(true) }.pickerStyle(.segmented)
+                GlassSegments(title:"조회",selection:$times,options:[("실시간",false),("시간표",true)])
                 if times {
                     HStack {
-                        Picker("요일",selection:$day) { Text("평일").tag(0); Text("토요일").tag(1); Text("휴일").tag(2) }.pickerStyle(.segmented)
-                        Button(full ? "다가오는 열차":"전체 시간표 보기") { full.toggle() }.font(.caption)
+                        GlassSegments(title:"요일",selection:$day,options:[("평일",0),("토요일",1),("휴일",2)])
+                        Button(full ? "다가오는 열차":"전체 시간표 보기") { full.toggle() }.font(.caption).glassButtons()
                     }
                 } else if route.name == "2호선",route.paths.first?.contains(stop.id) == true {
-                    Button("순환선 열차 선택",systemImage:"tram") { trainMap = true }
+                    Button("순환선 열차 선택",systemImage:"tram") { trainMap = true }.glassButtons()
                 }
                 if !note.isEmpty { Text(note) }
                 ForEach(Array(Set(rows.map(heading))).sorted(),id:\.self) { name in
@@ -839,10 +863,10 @@ struct Station:View {
                     Section(name) {
                         ForEach(Array((full && times ? group:upcoming).prefix(full && times || expanded.contains(name) ? group.count:2))) { r in row(r) }
                         if !times && upcoming.count>2 {
-                            Button(expanded.contains(name) ? "접기":"더보기") { if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) } }
+                            Button(expanded.contains(name) ? "접기":"더보기") { if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) } }.glassButtons()
                         }
                         if !times && !earlier.isEmpty && (expanded.contains(name) || upcoming.count<=2) {
-                            Button(past.contains(name) ? "지난 열차 숨기기":"이미 지나간 열차 확인") { if past.contains(name) { past.remove(name) } else { past.insert(name) } }
+                            Button(past.contains(name) ? "지난 열차 숨기기":"이미 지나간 열차 확인") { if past.contains(name) { past.remove(name) } else { past.insert(name) } }.glassButtons()
                             if past.contains(name) { ForEach(earlier) { r in row(r) } }
                         }
                     }
@@ -877,7 +901,7 @@ struct CircleTrainPicker:View {
     var body:some View {
         NavigationStack {
             VStack {
-                Picker("방향",selection:$selectedDirection) { Text("내선순환").tag(0); Text("외선순환").tag(1) }.pickerStyle(.segmented).padding(.horizontal)
+                GlassSegments(title:"방향",selection:$selectedDirection,options:[("내선순환",0),("외선순환",1)]).padding(.horizontal)
                 if counts > 0 {
                     ScrollViewReader { proxy in
                         ScrollView {
