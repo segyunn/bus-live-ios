@@ -13,6 +13,9 @@ struct Trip: ActivityAttributes {
         var alternate: Bool? = nil
         // 목표역의 하차 방향. 기존 실시간 현황 상태와 호환되도록 선택값으로 전달합니다.
         var doorSide: String? = nil
+        var routeNumber: String? = nil
+        var routeEndpoints: String? = nil
+        var routeRail: Bool? = nil
         var compact: String { left == 0 ? "도착" : left == 1 ? "곧 도착" : "\(left)개" }
     }
     var number: String
