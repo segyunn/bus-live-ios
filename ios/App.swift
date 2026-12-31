@@ -521,7 +521,9 @@ struct BusWeb: UIViewRepresentable {
             let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
             if left == 1, moving {
                 if rail {
-                    return "이번 역은 \(place(name))입니다."
+                    if name.contains(", ") { return "이번 역은 \(place(name))입니다." }
+                    let base = name.hasSuffix("역") ? String(name.dropLast()) : name
+                    return "이번 역은 \(base), \(base) 역입니다."
                 }
                 return "\(arrivalPlace(name))에 곧 도착합니다."
             }
