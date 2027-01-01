@@ -324,12 +324,19 @@
     }
     const checkedAt = found.fetched_at || 0;
     let etaSeconds = null;
-    if (rail && typeof metroTimetableEta === 'function') {
-      const timetable = metroTimetableEta(found.veh_no, state.targetOrd);
-      const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
-      const minutes = timetable?.minutes ?? estimate?.minutes;
-      if (Number.isFinite(minutes) && minutes >= 0) etaSeconds = minutes * 60;
-    } else if (!rail && typeof liveEtas !== 'undefined') {
+    if (rail) {
+      // 가능하면 목표역에서 수신한 해당 열차의 실제 도착 예정 시각을 사용해요.
+      const live = typeof metroArrivalMatch === 'function'
+        ? metroArrivalMatch(targetName, state.routeObj.raw_no, found.veh_no) : null;
+      if (live && Number.isFinite(live.seconds) && Number.isFinite(live.at)) {
+        etaSeconds = Math.max(0, Math.ceil((live.at + live.seconds * 1000 - Date.now()) / 1000));
+      } else {
+        const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
+        const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
+        const minutes = timetable?.minutes ?? estimate?.minutes;
+        if (Number.isFinite(minutes) && minutes >= 0) etaSeconds = minutes * 60;
+      }
+    } else if (typeof liveEtas !== 'undefined') {
       const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
       const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
       if (entry && !entry.estimated && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000)
