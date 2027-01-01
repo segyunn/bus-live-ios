@@ -13,6 +13,7 @@ struct Trip: ActivityAttributes {
         var alternate: Bool? = nil
         var compactPhase: Int? = nil
         var etaSeconds: Int? = nil
+        var etaEstimated: Bool? = nil
         var etaSampleAt: Date? = nil
         var boarding: Bool? = nil
         // 목표역의 하차 방향. 기존 실시간 현황 상태와 호환되도록 선택값으로 전달합니다.

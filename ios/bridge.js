@@ -323,24 +323,37 @@
       diagram.targetTransfers = marks(targetStation);
     }
     const checkedAt = found.fetched_at || 0;
-    let etaSeconds = null;
+    let etaSeconds = null, etaEstimated = false;
     if (rail) {
-      // 가능하면 목표역에서 수신한 해당 열차의 실제 도착 예정 시각을 사용해요.
-      const live = typeof metroArrivalMatch === 'function'
-        ? metroArrivalMatch(targetName, state.routeObj.raw_no, found.veh_no) : null;
-      if (live && Number.isFinite(live.seconds) && Number.isFinite(live.at)) {
-        etaSeconds = Math.max(0, Math.ceil((live.at + live.seconds * 1000 - Date.now()) / 1000));
-      } else {
+      // 알림 화면을 열지 않아도 목표역 도착 정보를 받아요. 요청은 역별 캐시로 공유해요.
+      if (typeof metroArrivalRows === 'function' && targetName) void metroArrivalRows(targetName);
+      const line = state.routeObj.raw_no;
+      const live = typeof metroArrivalMatch === 'function' ? metroArrivalMatch(targetName, line, found.veh_no) : null;
+      const seconds = live && Number.isFinite(live.at) && Number.isFinite(live.seconds)
+        ? Math.ceil((live.at + live.seconds * 1000 - Date.now()) / 1000) : null;
+      if (seconds != null && seconds > 0 && seconds <= 1800) etaSeconds = seconds;
+      else {
         const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
-        // 정거장 수로 추정한 시간은 '곧 도착'의 근거로 사용하지 않아요.
-        const minutes = timetable?.minutes;
-        if (Number.isFinite(minutes) && minutes >= 0) etaSeconds = minutes * 60;
+        const target = typeof metroStation === 'function' && Number.isInteger(targetStation?.sid) ? metroStation(targetStation.sid) : null;
+        const scheduled = !timetable && target && typeof metroLiveScheduledInfo === 'function'
+          ? metroLiveScheduledInfo(target, line, { ...found, sttn_name: found.name }) : null;
+        const scheduledSeconds = timetable?.seconds ?? scheduled?.seconds;
+        if (Number.isFinite(scheduledSeconds) && scheduledSeconds > 0) etaSeconds = scheduledSeconds;
+        else {
+          const estimate = typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
+          if (Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
+            etaSeconds = estimate.minutes * 60;
+            etaEstimated = true;
+          }
+        }
       }
     } else if (typeof liveEtas !== 'undefined') {
       const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
       const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
-      if (entry && !entry.estimated && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000)
-        etaSeconds = Math.max(0, Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000));
+      if (entry && !entry.estimated && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000) {
+        const seconds = Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000);
+        if (seconds > 0) etaSeconds = seconds;
+      }
     }
     const eta = text('#live-main-info .remain-time');
     const { speechTarget, displayTarget } = stationNames(targetName, rail);
@@ -362,12 +375,12 @@
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
-      boarding, etaSeconds,
+      boarding, etaSeconds, etaEstimated,
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
-      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving, etaSeconds,
+      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving, etaSeconds: etaEstimated ? null : etaSeconds,
         doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }),
       moving,
       fastExit: fastTransfer ? "" : fastExit,

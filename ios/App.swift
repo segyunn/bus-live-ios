@@ -330,6 +330,7 @@ struct BusWeb: UIViewRepresentable {
             next.routeEndpoints = endpoints
             next.routeRail = rail
             next.boarding = boarding
+            next.etaEstimated = data["etaEstimated"] as? Bool ?? false
             next.etaSeconds = data["etaSeconds"] as? Int
             if let seconds = next.etaSeconds {
                 next.etaSampleAt = Date().addingTimeInterval(Double(seconds))

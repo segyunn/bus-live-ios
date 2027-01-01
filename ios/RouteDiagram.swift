@@ -64,13 +64,14 @@ struct RouteHeader: View {
     var numberColor: Color
     var unit = "번"
     var guidance = ""
+    var countTint: Color = Color(hex: "#FF6B5E")
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 RouteNumber(number: number, color: numberColor, size: 28, unit: unit)
                 Spacer(minLength: 0)
-                StopCount(highlight: highlight, rest: rest, size: 28)
+                StopCount(highlight: highlight, rest: rest, size: 28, tint: countTint)
             }
             RouteInfoRow(endpoints: endpoints, detail: detail, guidance: guidance)
         }
@@ -98,12 +99,13 @@ struct StopCount: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var highlight, rest: String
     var size: CGFloat
+    var tint: Color = Color(hex: "#FF6B5E")
 
     var body: some View {
         // 빨간 「3개」는 같은 크기로 써요. 한글이 커 보여서 번호보다 조금 작게 하고, 「전」은 「번」 크기예요.
         // 폭 없는 글자로 줄 높이를 맞춰 번호와 같은 밑줄에 놓여요.
         (Text("\u{200B}").font(.app(size, .black))
-            + Text(highlight).font(.app(size * 0.9, .black)).foregroundColor(Color(hex: "#FF6B5E"))
+            + Text(highlight).font(.app(size * 0.9, .black)).foregroundColor(tint)
             + Text(rest).font(.app(size * 0.72, .heavy)).foregroundColor(.white))
             .lineLimit(1).minimumScaleFactor(0.7)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
