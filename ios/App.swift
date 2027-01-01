@@ -368,9 +368,10 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
+            let alightMarkerChanged = next.diagram.nodes.map(\.alightMarker) != (lastContent?.diagram.nodes.map(\.alightMarker) ?? [])
             guard live, !islandResetting, !alerts.arrived || continues, next != lastContent,
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
-                    || Date().timeIntervalSince(updated) >= 2 else { return }
+                    || alightMarkerChanged || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
             var activityState = next
             activityState.tick = tick

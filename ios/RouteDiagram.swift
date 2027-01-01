@@ -8,6 +8,8 @@ struct RouteDiagram: Codable, Hashable {
         var count: String
         var passed: Bool
         var alertKind: String? = nil
+        var isAlight: Bool? = nil
+        var alightMarker: Bool { isAlight == true || dot == "alight" || mark == "하차" }
     }
     var nodes: [Node]
     var bubble, crowd, crowdColor: String
@@ -41,7 +43,7 @@ extension Color {
     }
 
     // 검은 실시간 현황에서만 원래 노선색에 흰색을 살짝 섞어 가독성을 높여요.
-    static func liveRoute(_ hex: String) -> Color { Color(hex: hex, whiteMix: 0.12) }
+    static func liveRoute(_ hex: String) -> Color { Color(hex: hex, whiteMix: 0.23) }
 }
 
 // 웹 화면과 같은 Pretendard 를 써요. 크기는 고정이라 노선도 자리가 밀리지 않아요.
@@ -278,7 +280,9 @@ struct RouteCard: View {
                     let node = diagram.nodes[i]
                     let x = slot * (CGFloat(i) + 0.5)
                     if node.gap { gap(node.count).position(x: slot * CGFloat(i + 1), y: dotY) }
-                    if !node.dot.isEmpty && node.chevron != "dot" { dot(node).position(x: x, y: dotY) }
+                    if (!node.dot.isEmpty || node.alightMarker) && (node.chevron != "dot" || node.alightMarker) {
+                        dot(node).position(x: x, y: dotY).zIndex(node.alightMarker ? 3 : 0)
+                    }
                     nameLabel(node, width: max(0, slot - 3))
                         .foregroundColor(node.style == "alert" ? Color(hex: "#FF6B5E") : node.style == "passed" || node.style == "skipped-stop" ? faint : .white)
                         .frame(width: max(0, slot - 3), height: labelHeight, alignment: .top)
@@ -460,7 +464,7 @@ struct RouteCard: View {
     }
 
     @ViewBuilder private func dot(_ node: RouteDiagram.Node) -> some View {
-        switch node.dot {
+        switch node.alightMarker && diagram.boarding == true ? "alight" : node.dot {
         case "alight":
             Text("하차")
                 .font(.app(9, .heavy))
@@ -468,6 +472,8 @@ struct RouteCard: View {
                 .padding(.horizontal, 5)
                 .frame(height: 18)
                 .background(Color(hex: "#0F766E"), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(hex: "#8DE5D8"), lineWidth: 1))
+                .fixedSize()
                 .accessibilityLabel("하차 예정")
         case "target", "alert", "arrive":
             let border = node.dot == "target" ? "#F59E0B" : node.dot == "alert" ? "#EF4444" : "#0284C7"

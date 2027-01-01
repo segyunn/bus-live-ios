@@ -239,12 +239,12 @@ struct FavoriteArrivalWidgetView: View {
                 RoundedRectangle(cornerRadius: 2).fill(routeColor).frame(width: 7)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.route.isEmpty ? "LivBus" : entry.route)
-                        .font(.system(size: 13, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(entry.title).font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(entry.title).font(.app(13, .semibold))
                         .lineLimit(1).minimumScaleFactor(0.65)
                     if !entry.direction.isEmpty {
                         Text(entry.direction.contains("방면") ? entry.direction : entry.direction + " 방면")
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                            .font(.app(10, .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -258,25 +258,25 @@ struct FavoriteArrivalWidgetView: View {
 
             if entry.rows.isEmpty {
                 Spacer(minLength: 2)
-                Text(entry.message).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                Text(entry.message).font(.app(11, .regular)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
             } else {
                 ForEach(Array(entry.rows.prefix(2).enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Rectangle().fill(.white.opacity(0.25)).frame(height: 0.5).padding(.vertical, 4) }
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if let time = row.time {
-                            Text(time, style: .time).font(.system(size: index == 0 ? 20 : 16, weight: .bold)).monospacedDigit().lineLimit(1)
+                            Text(time, style: .time).font(.app(index == 0 ? 20 : 16, .bold)).monospacedDigit().lineLimit(1)
                         } else if let remaining = row.remaining {
-                            Text(remaining == 0 ? "곧 도착" : "\(remaining)개 전").font(.system(size: index == 0 ? 16 : 13, weight: .bold)).lineLimit(1)
+                            Text(remaining == 0 ? "곧 도착" : "\(remaining)개 전").font(.app(index == 0 ? 16 : 13, .bold)).lineLimit(1)
                         }
                         if row.express {
-                            Text("급행").font(.system(size: 9, weight: .bold))
+                            Text("급행").font(.app(9, .bold))
                                 .padding(.horizontal, 3).padding(.vertical, 1)
                                 .background(routeColor, in: RoundedRectangle(cornerRadius: 3))
                         }
                         Spacer(minLength: 0)
                     }.foregroundStyle(.white)
                     if !row.label.isEmpty {
-                        Text(row.label).font(.system(size: 10, weight: .medium))
+                        Text(row.label).font(.app(10, .medium))
                             .foregroundStyle(.white.opacity(0.76)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }
@@ -284,7 +284,7 @@ struct FavoriteArrivalWidgetView: View {
             Spacer(minLength: 0)
             if let checked = entry.checked {
                 HStack(spacing: 2) { Text("조회"); Text(checked, style: .time) }
-                    .font(.system(size: 9)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .font(.app(9, .regular)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
         }
         .containerBackground(Color.black, for: .widget)

@@ -22,6 +22,9 @@
       const name = main.dataset.full && main.textContent === main.dataset.cut ? main.dataset.full : main.textContent;
       return [name.trim(), label.querySelector('.st-skip')?.textContent].filter(Boolean).join(' ');
     };
+    // DOM 표시뿐 아니라 실제로 설정된 하차역의 순번도 직접 확인해요.
+    const alightOrd = state.alarmMode === 'BOARD' && typeof boardingDiagramAlightOrd === 'function'
+      ? boardingDiagramAlightOrd() : null;
     const nodes = stationNodes.map(node => {
       const label = node.querySelector('.st-name');
       const dot = node.querySelector('.st-dot');
@@ -36,12 +39,16 @@
       }
       const between = !!chevron && chevron.classList.contains('pos-chevron-between');
       if (between) ratio = parseFloat(chevron.style.getPropertyValue('--between-ratio')) || 0.5;
-      const kind = ['alight', 'turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
+      const ord = state.stations?.[Number(node.dataset.i)]?.ord;
+      const isAlight = state.alarmMode === 'BOARD' && (dot?.classList.contains('dot-alight') ||
+        (alightOrd != null && ord === alightOrd && !dot?.classList.contains('dot-passed') && !dot?.classList.contains('dot-skipped-stop')));
+      const kind = isAlight ? 'alight' : ['turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
         .find(k => dot && dot.classList.contains('dot-' + k));
       return {
         name: fullName(label),
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
-        dot: dot ? (kind || 'stop') : '',
+        dot: isAlight ? 'alight' : dot ? (kind || 'stop') : '',
+        isAlight: Boolean(isAlight),
         mark: dot ? dot.textContent.trim() : '',
         alertKind: ['arrive', 'alert', 'target'].find(k => dot?.classList.contains('dot-' + k)) || null,
         chevron: chevron ? (between ? 'between' : 'dot') : '',
