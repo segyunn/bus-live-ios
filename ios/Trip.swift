@@ -11,6 +11,7 @@ struct Trip: ActivityAttributes {
         var checkedAt: Date?
         var stale: Bool?
         var alternate: Bool? = nil
+        var compactPhase: Int? = nil
         var etaSeconds: Int? = nil
         var etaSampleAt: Date? = nil
         var boarding: Bool? = nil
