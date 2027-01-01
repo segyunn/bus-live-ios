@@ -258,10 +258,12 @@
       // 환승역에서는 빠른 하차 자료를 빠른 환승으로 잘못 안내하지 않아요.
       const exact = typeof railTransferInfo === 'function' ? railTransferInfo(leg, nextLeg) : null;
       const onward = nextLeg.route.stops[nextLeg.a + 1]?.name || nextLeg.route.stops[nextLeg.b]?.name || '';
-      const terminal = leg.route.stops.at(-1)?.name || '';
-      fastTransfer = positions(exact?.door) || positions(fastData?.transfer?.(line, name, fastLine(nextLeg.route.raw_no), onward, terminal));
+      const terminal = typeof metroSelectedTrain === 'function' ? metroSelectedTrain()?.end || '' : '';
+      const regional = typeof railRegionalTransfer === 'function' ? railRegionalTransfer(leg, nextLeg) : '';
+      fastTransfer = positions(exact?.door) || positions(regional) || positions(fastData?.transfer?.(line, name, fastLine(nextLeg.route.raw_no), onward, terminal));
     } else {
-      fastExit = positions(fastData?.alight?.(line, name, toward));
+      const terminal = typeof metroSelectedTrain === 'function' ? metroSelectedTrain()?.end || '' : '';
+      fastExit = positions(fastData?.alight?.(line, name, toward, terminal));
     }
     return { doorSide: boarding ? '' : doorSide, fastExit, fastTransfer, guidanceTarget: name };
   }
@@ -346,14 +348,8 @@
     const nextStation = state.stations.find(s => s.ord === found.ord + 1);
     const currentStation = state.stations.find(s => s.ord === found.ord);
     const next = nextStation?.name;
-    // 순환 열차에는 종점이 없으므로, 종점 칸에 알림을 설정한 역을 보여줘요.
-    if (isRail() && state.routeObj?.raw_no === '2호선') {
-      if (found.round && targetStation?.name) {
-        endpoints = `${found.train || (found.parity === 0 ? '내선순환' : '외선순환')} - ${targetStation.name}`;
-      } else if (found.end) {
-        endpoints = `${found.end}행`;
-      }
-    }
+    // 지하철은 실제 선택한 열차의 종착역만 표시. 순환은 내·외선만 표시.
+    if (rail && typeof metroTrainDestination === 'function') endpoints = metroTrainDestination(found);
     const moving = !!(found.in_transit && next);
     const statusName = moving ? next : currentStation?.name || found.name;
     const statusTail = moving ? `${withEuro(next).slice(next.length)} 이동 중` : '에 정차 중';
