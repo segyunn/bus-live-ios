@@ -327,25 +327,16 @@
     if (rail) {
       // 알림 화면을 열지 않아도 목표역 도착 정보를 받아요. 요청은 역별 캐시로 공유해요.
       if (typeof metroArrivalRows === 'function' && targetName) void metroArrivalRows(targetName);
-      const line = state.routeObj.raw_no;
-      const live = typeof metroArrivalMatch === 'function' ? metroArrivalMatch(targetName, line, found.veh_no) : null;
-      const seconds = live && Number.isFinite(live.at) && Number.isFinite(live.seconds)
-        ? Math.ceil((live.at + live.seconds * 1000 - Date.now()) / 1000) : null;
-      if (seconds != null && seconds > 0 && seconds <= 1800) etaSeconds = seconds;
-      else {
-        const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
-        const target = typeof metroStation === 'function' && Number.isInteger(targetStation?.sid) ? metroStation(targetStation.sid) : null;
-        const scheduled = !timetable && target && typeof metroLiveScheduledInfo === 'function'
-          ? metroLiveScheduledInfo(target, line, { ...found, sttn_name: found.name }) : null;
-        const scheduledSeconds = timetable?.seconds ?? scheduled?.seconds;
-        if (Number.isFinite(scheduledSeconds) && scheduledSeconds > 0) etaSeconds = scheduledSeconds;
-        else {
-          const estimate = typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
-          if (Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
-            etaSeconds = estimate.minutes * 60;
-            etaEstimated = true;
-          }
-        }
+      const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
+      const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
+      const sharedEta = timetable || estimate;
+      if (Number.isFinite(sharedEta?.seconds) && sharedEta.seconds > 0) {
+        etaSeconds = sharedEta.seconds;
+        etaEstimated = sharedEta.estimated === true;
+      } else if (typeof metroRouteArrival !== 'function' && Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
+        // 새 웹 코드가 아직 로드되지 않은 경우만 이전 분 단위 값을 사용해요.
+        etaSeconds = estimate.minutes * 60;
+        etaEstimated = true;
       }
     } else if (typeof liveEtas !== 'undefined') {
       const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);

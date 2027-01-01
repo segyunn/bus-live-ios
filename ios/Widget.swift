@@ -56,7 +56,7 @@ struct LivBusStatusWidget: Widget {
                 }
                 .foregroundColor(Color.liveRoute(context.state.diagram.line))
             } compactTrailing: {
-                CompactIslandLabel(text: compactRight(context).text, color: compactRight(context).color, narrow: true)
+                CompactIslandLabel(text: compactRight(context).text, color: compactRight(context).color)
             } minimal: {
                 compactSingle(context)
             }
@@ -103,10 +103,8 @@ struct LivBusStatusWidget: Widget {
         return ("\(left)개", .white)
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
-        let value = displayValue(context)
-        let isCount = value.text.hasSuffix("개")
-        let tint = isCount || value.text == "도착" || value.text == "곧 도착" ? Color(hex: "#FF6B5E") : value.color
-        return StopCount(highlight: value.text, rest: isCount ? " 전" : "", size: size, tint: tint)
+        let left = context.state.left
+        return StopCount(highlight: left == 0 ? "도착" : "\(left)개", rest: left > 0 ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
     }
     private func compactRight(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
         displayValue(context)
@@ -132,6 +130,10 @@ struct LivBusStatusWidget: Widget {
     private func detail(_ context: ActivityViewContext<Trip>) -> String {
         let state = context.state
         if isStale(context) { return "" }
+        if context.displayTrip.rail == true, state.left > 0 {
+            if let minute = minutes(context) { return "\(minute) 후 도착" }
+            // 초 단위 값이 없을 때만 웹에서 받은 문자열을 사용해요.
+        }
         if state.left <= 1 { return "" }
         return state.eta.isEmpty ? "시간 정보 없음" : state.eta
     }

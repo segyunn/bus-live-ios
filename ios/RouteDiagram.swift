@@ -119,6 +119,7 @@ struct RouteInfoRow: View {
     var endpointsSize: CGFloat = 12
     var detailSize: CGFloat = 14
     var guidance = ""
+    var detailColor = Color.white.opacity(0.95)
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -130,7 +131,7 @@ struct RouteInfoRow: View {
                     .layoutPriority(1)
             }
             if !detail.isEmpty {
-                Text(shortDetail).font(.app(detailSize, .bold)).foregroundColor(.white.opacity(0.95))
+                Text(shortDetail).font(.app(detailSize, .bold)).foregroundColor(detailColor)
                     .lineLimit(1).fixedSize().layoutPriority(2)
                     .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
             }
@@ -226,7 +227,7 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13, guidance: diagram.guidance ?? "")
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color(hex: "#8ED8FF"))
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
