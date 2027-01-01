@@ -43,14 +43,14 @@ struct LivBusStatusWidget: Widget {
                     ExpandedIslandDetails(endpoints: context.displayTrip.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
                                           diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
-                                          alternate: context.state.alternate == true)
+                                          alternate: context.state.alternate == true, rail: context.displayTrip.rail == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
                     Image(systemName: context.displayTrip.icon)
                         .font(.system(size: 14, weight: .semibold))
-                    Text(context.displayTrip.shortNumber)
+                    Text(compactLeadingName(context))
                         .font(.app(15, .heavy))
                         .lineLimit(1).minimumScaleFactor(0.55)
                 }
@@ -105,6 +105,15 @@ struct LivBusStatusWidget: Widget {
         let left = context.state.left
         let arriving = soon(context)
         return StopCount(highlight: left == 0 ? "도착" : arriving ? "곧 도착" : "\(left)개", rest: left > 0 && !arriving ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
+    }
+    // 일반 접힘(좌우가 모두 보일 때)에서만 지하철 승차 열차의 실제 행선지를 교대해요.
+    private func compactLeadingName(_ context: ActivityViewContext<Trip>) -> String {
+        let trip = context.displayTrip
+        let destination = trip.endpoints.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trip.rail == true, context.state.boarding == true,
+              (destination.hasSuffix(" 행") || destination == "내선순환" || destination == "외선순환"),
+              (context.state.compactPhase ?? 0) % 2 == 1 else { return trip.shortNumber }
+        return destination
     }
     private func compactRight(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
         displayValue(context)

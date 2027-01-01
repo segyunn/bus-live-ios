@@ -224,10 +224,11 @@ struct ExpandedIslandDetails: View {
     var tick = 0
     var allowWave = true
     var alternate = false
+    var rail = false
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color(hex: "#8ED8FF"))
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color(hex: "#8ED8FF"))
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
