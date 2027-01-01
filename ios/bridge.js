@@ -332,8 +332,8 @@
         etaSeconds = Math.max(0, Math.ceil((live.at + live.seconds * 1000 - Date.now()) / 1000));
       } else {
         const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
-        const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
-        const minutes = timetable?.minutes ?? estimate?.minutes;
+        // 정거장 수로 추정한 시간은 '곧 도착'의 근거로 사용하지 않아요.
+        const minutes = timetable?.minutes;
         if (Number.isFinite(minutes) && minutes >= 0) etaSeconds = minutes * 60;
       }
     } else if (typeof liveEtas !== 'undefined') {
