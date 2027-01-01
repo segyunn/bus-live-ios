@@ -589,7 +589,7 @@ struct StatusRow: View {
         }
     }
 
-    // 긴 이름이 있으면 지금 상태와 목표를 2.5초마다 번갈아 한 줄 전체에 보여줘요.
+    // 긴 이름이 있으면 지금 상태와 목표를 2초마다 번갈아 한 줄 전체에 보여줘요.
     private var oneAtATime: some View {
         HStack(spacing: 2) {
             if alternate && !target.isEmpty {

@@ -72,8 +72,8 @@ struct LivBusStatusWidget: Widget {
                            guidance: context.state.diagram.guidance ?? "", countTint: count.tint)
     }
     private func soon(_ context: ActivityViewContext<Trip>) -> Bool {
-        !isStale(context) && context.state.etaEstimated != true &&
-            remainingSeconds(context).map { $0 > 0 && $0 <= 180 } == true
+        context.state.left == 1 && !isStale(context) &&
+            remainingSeconds(context).map { $0 <= 120 } == true
     }
     private func remainingSeconds(_ context: ActivityViewContext<Trip>) -> Int? {
         guard let deadline = context.state.etaSampleAt else { return nil }
@@ -92,6 +92,7 @@ struct LivBusStatusWidget: Widget {
     private func displayValue(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
         let left = context.state.left
         if left == 0 { return ("도착", Color(hex: "#FF6B5E")) }
+        if soon(context) { return ("곧 도착", Color(hex: "#FF6B5E")) }
         let doorSide = door(context)
         let phase = context.state.compactPhase ?? 0
         if doorSide != nil && phase == 2 { return (doorSide!, .white) }
@@ -99,19 +100,21 @@ struct LivBusStatusWidget: Widget {
         if showMinutes, let minute = minutes(context) {
             return (minute, Color(hex: "#8ED8FF"))
         }
-        if soon(context) { return ("곧 도착", Color(hex: "#FF6B5E")) }
         return ("\(left)개", .white)
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
-        return StopCount(highlight: left == 0 ? "도착" : "\(left)개", rest: left > 0 ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
+        let arriving = soon(context)
+        return StopCount(highlight: left == 0 ? "도착" : arriving ? "곧 도착" : "\(left)개", rest: left > 0 && !arriving ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
     }
     private func compactRight(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
         displayValue(context)
     }
     @ViewBuilder private func compactSingle(_ context: ActivityViewContext<Trip>) -> some View {
         let phase = context.state.compactPhase ?? 0
-        if phase == 0 {
+        if soon(context) {
+            CompactIslandLabel(text: "곧 도착", color: Color(hex: "#FF6B5E"), narrow: true)
+        } else if phase == 0 {
             Image(systemName: context.displayTrip.icon)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(Color.liveRoute(context.state.diagram.line))
@@ -129,7 +132,7 @@ struct LivBusStatusWidget: Widget {
     // 내리는 문/빠른 하차·환승은 시간 왼쪽에 별도로 표시해요.
     private func detail(_ context: ActivityViewContext<Trip>) -> String {
         let state = context.state
-        if isStale(context) { return "" }
+        if isStale(context) || soon(context) { return "" }
         if context.displayTrip.rail == true, state.left > 0 {
             if let minute = minutes(context) { return "\(minute) 후 도착" }
             // 초 단위 값이 없을 때만 웹에서 받은 문자열을 사용해요.

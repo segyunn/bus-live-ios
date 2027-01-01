@@ -101,6 +101,7 @@ struct BusWeb: UIViewRepresentable {
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
+        private var islandResetting = false
         private var gpsTracking = false
         private var tripTracking = false
         private var locationRunning = false
@@ -163,6 +164,10 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             if data["audioRoute"] != nil { pushRoute(); return }
+            if let action = data["islandAction"] as? String, action == "refresh" || action == "forceStop" {
+                resetIsland(action)
+                return
+            }
             if let pick = data["voicePick"] as? String {
                 voicePick = pick
                 pushVoices()
@@ -174,12 +179,25 @@ struct BusWeb: UIViewRepresentable {
                 let started = data["alarmStart"] as? Bool == true
                 let skip = started && (boarding ? skipBoardStart : skipAlightStart)
                 if started { skipAlightStart = false; skipBoardStart = false }
-                if data["sound"] as? Bool ?? true {
-                    let prefix = started && !skip ? "\(boarding ? "승차" : "하차") 알림을 시작합니다." : ""
-                    var info = guidanceSpeech(data, includeStation: boarding)
-                    if skip && !boarding && !boardedGuidance.isEmpty { info = "" }
-                    let text = [prefix, info].filter { !$0.isEmpty }.joined(separator: " ")
-                    if !text.isEmpty { playAlert(text) }
+                let info = guidanceSpeech(data, includeStation: boarding)
+                let targetName = data["targetName"] as? String ?? ""
+                var prefix = ""
+                if started {
+                    if boarding {
+                        if !skip { prefix = "승차 알림을 시작합니다." }
+                    } else {
+                        let railTarget = data["rail"] as? Bool == true
+                        let destination = targetName.isEmpty ? "" : targetName + (railTarget ? (targetName.hasSuffix("역") ? "까지 " : " 역까지 ") : (targetName.hasSuffix("정류장") ? "까지 " : " 정류장까지 "))
+                        let boardingPrefix = skip && !boardingArrivalDelivered && !boardedPlace.isEmpty ? "\(boardedPlace)에 도착했습니다. " : ""
+                        prefix = boardingPrefix + destination + "하차 알림을 시작합니다."
+                    }
+                }
+                let text = [prefix, info].filter { !$0.isEmpty }.joined(separator: " ")
+                if !text.isEmpty {
+                    if data["sound"] as? Bool ?? true { playAlert(text) }
+                    if !boarding {
+                        send(started ? "하차 알림 시작" : "하차 안내", text, id: started ? "bus-alight-start" : "bus-alight-guidance")
+                    }
                 }
                 return
             }
@@ -223,11 +241,7 @@ struct BusWeb: UIViewRepresentable {
                 guard boardingArrived else { return }
                 cancelArrival()
                 skipAlightStart = true
-                let prefix = boardingArrivalDelivered ? "하차 알림을 시작합니다." : "\(boardedPlace)에 도착했습니다. 하차 알림을 시작합니다."
-                let body = [prefix, boardedGuidance].filter { !$0.isEmpty }.joined(separator: " ")
-                if data["sound"] as? Bool ?? true { playAlert(body) }
-                let summary = [boardedNotificationBody, "하차알림 시작됨"].filter { !$0.isEmpty }.joined(separator: " · ")
-                send("\(boardedDisplayPlace) 도착", summary, id: "bus-0")
+                // 다음 실제 하차 목표 및 문/빠른 하차 데이터가 들어왔을 때 한 번만 안내해요.
                 return
             }
             if data["stop"] as? Bool == true { cancelSleepAlert(); tripTracking = false; gpsTracking = false; updateLocationTracking(); setMotion(false); skipAlightStart = false; skipBoardStart = false; cancelArrival(); endActivities(); key = nil; return }
@@ -349,7 +363,7 @@ struct BusWeb: UIViewRepresentable {
                 return
             }
             // 화면을 다시 읽은 시각으로 마지막 위치 확인 시간을 연장하지 않습니다.
-            guard live, !alerts.arrived || continues, next != lastContent,
+            guard live, !islandResetting, !alerts.arrived || continues, next != lastContent,
                   (gpsTracking && lastContent?.left != left) || lastContent?.stale != stale
                     || Date().timeIntervalSince(updated) >= 2 else { return }
             tick += 1
@@ -794,6 +808,26 @@ struct BusWeb: UIViewRepresentable {
                     self.lastContent = state
                     await activity.update(.init(state: state, staleDate: state.stale == true ? Date() : expires))
                 }
+            }
+        }
+
+        private func resetIsland(_ action: String) {
+            guard !islandResetting else { return }
+            islandResetting = true
+            islandRotation?.cancel()
+            islandRotation = nil
+            activity = nil
+            lastContent = nil
+            updated = .distantPast
+            // 이 작업은 화면의 ActivityKit만 종료해요. 알림·GPS·센서 상태는 그대로 유지합니다.
+            let oldActivities = Activity<Trip>.activities
+            Task { @MainActor [weak self] in
+                for old in oldActivities {
+                    await old.end(nil, dismissalPolicy: .immediate)
+                }
+                guard let self else { return }
+                self.islandResetting = false
+                self.web?.evaluateJavaScript("window.__livBusIslandActionDone && window.__livBusIslandActionDone('\(action)')")
             }
         }
 

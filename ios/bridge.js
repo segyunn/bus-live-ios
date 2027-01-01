@@ -107,19 +107,61 @@
   // 끈 알림(노선·차량·정류장)은 앱을 다시 열어도 꺼진 채로 둬요.
   const OFF_KEY = 'busLiveOffTrip';
   const tripKey = () => JSON.stringify([state.routeObj?.id, state.pickedVeh, state.targetOrd]);
+  const FORCE_OFF_KEY = 'busLiveForceOffAlarm';
+  const alarmKeyForIsland = () => JSON.stringify([state.routeObj?.id, state.alarmMode, state.targetOrd]);
+  const islandOff = () => localStorage.getItem(OFF_KEY) === tripKey() || localStorage.getItem(FORCE_OFF_KEY) === alarmKeyForIsland();
+  let islandCommandPending = false;
+  const setIslandButtons = disabled => {
+    for (const button of document.querySelectorAll('#set-island-actions button')) button.disabled = disabled;
+  };
+  const islandAction = action => {
+    if (islandCommandPending) return;
+    const tracking = typeof state !== 'undefined' && Boolean(state.timer) && !!state.routeObj && state.targetOrd != null;
+    if (action === 'forceStop' && tracking) {
+      localStorage.setItem(OFF_KEY, tripKey());
+      localStorage.setItem(FORCE_OFF_KEY, alarmKeyForIsland());
+    } else if (action === 'refresh') {
+      localStorage.removeItem(OFF_KEY);
+      localStorage.removeItem(FORCE_OFF_KEY);
+    }
+    islandCommandPending = true;
+    setIslandButtons(true);
+    paintLiveButton();
+    send({ islandAction: action });
+  };
+  window.__livBusIslandActionDone = action => {
+    islandCommandPending = false;
+    setIslandButtons(false);
+    if (action === 'refresh') {
+      snapshot();
+      if (typeof state !== 'undefined' && state.timer) {
+        showToast('다이나믹 아일랜드를 새로고침했어요');
+        if (!state.lastFound && typeof refreshLive === 'function') void refreshLive();
+      } else showToast('실행 중인 승차·하차 알림이 없어요');
+    } else showToast('다이나믹 아일랜드를 종료했어요');
+  };
+  const islandSettings = document.createElement('section');
+  islandSettings.className = 'card';
+  islandSettings.innerHTML = '<h2 class="set-title">다이나믹 아일랜드</h2><div id="set-island-actions" class="set-steps" role="group" aria-label="다이나믹 아일랜드"><button type="button" class="set-step">새로고침</button><button type="button" class="set-step" style="color:var(--danger,#dc2626)">강제 종료</button></div><p class="caption">승차·하차 알림은 계속 유지돼요.</p>';
+  const [islandRefresh, islandStop] = islandSettings.querySelectorAll('button');
+  islandRefresh.onclick = () => islandAction('refresh');
+  islandStop.onclick = () => islandAction('forceStop');
+  document.getElementById('tab-settings-view')?.prepend(islandSettings);
   const liveButton = document.createElement('button');
   liveButton.type = 'button';
   liveButton.id = 'btn-live-activity';
   liveButton.className = 'btn btn-ghost';
   const paintLiveButton = () => {
-    const off = typeof state !== 'undefined' && localStorage.getItem(OFF_KEY) === tripKey();
+    const off = typeof state !== 'undefined' && islandOff();
     const label = off ? '실시간 현황 켜기' : '실시간 현황 끄기';
     if (liveButton.textContent !== label) liveButton.textContent = label;
   };
   liveButton.textContent = '실시간 현황 끄기';
   liveButton.onclick = () => {
-    if (localStorage.getItem(OFF_KEY) === tripKey()) localStorage.removeItem(OFF_KEY);
-    else localStorage.setItem(OFF_KEY, tripKey());
+    if (islandOff()) {
+      localStorage.removeItem(OFF_KEY);
+      localStorage.removeItem(FORCE_OFF_KEY);
+    } else localStorage.setItem(OFF_KEY, tripKey());
     paintLiveButton();
     snapshot();
   };
@@ -230,13 +272,13 @@
   }
 
   let lastAlarmKey = '', lastGuidanceKey = '';
-  function announceStart(rail, boarding, details) {
+  function announceStart(rail, boarding, details, targetName) {
     const alarmKey = JSON.stringify([state.routeObj?.id, state.alarmMode, state.targetOrd]);
     const guidanceKey = JSON.stringify(details);
     const started = lastAlarmKey !== alarmKey;
     const changed = !started && lastGuidanceKey !== guidanceKey && guidanceParts(details).length > 0;
     if (started || changed) {
-      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, sound: soundOn(), ...details });
+      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, sound: soundOn(), ...details });
     }
     lastAlarmKey = alarmKey;
     lastGuidanceKey = guidanceKey;
@@ -246,7 +288,7 @@
   function notificationSummary({ target, number, rail, boarding, left, moving, etaSeconds, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
     const route = rail ? number : number + '번';
     const mode = boarding ? '승차알림' : '하차알림';
-    const heading = left === 0 ? '도착' : Number.isFinite(etaSeconds) && etaSeconds > 0 && etaSeconds <= 180 ? '곧 도착' : `${left}개 전`;
+    const heading = left === 0 ? '도착' : left === 1 && Number.isFinite(etaSeconds) && etaSeconds >= 0 && etaSeconds <= 120 ? '곧 도착' : `${left}개 전`;
     const title = `${target || route} ${heading}`;
     const parts = [];
     if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
@@ -280,7 +322,11 @@
     wasMotion = motion;
     if (tracking !== wasTracking) send({ trackingActive: tracking });
     if (tracking && !wasTracking) send({ haptic: 'success' });
-    if (!tracking && wasTracking) send({ stop: true });
+    if (!tracking && wasTracking) {
+      localStorage.removeItem(FORCE_OFF_KEY);
+      localStorage.removeItem(OFF_KEY);
+      send({ stop: true });
+    }
     wasTracking = tracking;
     if (!tracking) { lastAlarmKey = lastGuidanceKey = ''; return; }
     if (!state.routeObj || state.targetOrd == null) return;
@@ -288,7 +334,7 @@
     const targetStation = state.stations.find(s => s.ord === state.targetOrd);
     const targetName = targetStation?.name || '';
     const details = targetDetails(rail, boarding, targetName, targetStation);
-    if (targetStation) announceStart(rail, boarding, details);
+    if (targetStation) announceStart(rail, boarding, details, targetName);
     if (!state.lastFound || state.lastFound.veh_no !== state.pickedVeh) return;
     const found = state.lastFound;
     const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
@@ -330,7 +376,7 @@
       const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
       const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
       const sharedEta = timetable || estimate;
-      if (Number.isFinite(sharedEta?.seconds) && sharedEta.seconds > 0) {
+      if (Number.isFinite(sharedEta?.seconds) && sharedEta.seconds >= 0) {
         etaSeconds = sharedEta.seconds;
         etaEstimated = sharedEta.estimated === true;
       } else if (typeof metroRouteArrival !== 'function' && Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
@@ -341,9 +387,12 @@
     } else if (typeof liveEtas !== 'undefined') {
       const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
       const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
-      if (entry && !entry.estimated && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000) {
+      if (entry && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000) {
         const seconds = Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000);
-        if (seconds > 0) etaSeconds = seconds;
+        if (seconds >= 0) {
+          etaSeconds = seconds;
+          etaEstimated = entry.estimated === true;
+        }
       }
     }
     const eta = text('#live-main-info .remain-time');
@@ -361,7 +410,7 @@
     }
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
     const journey = typeof guide !== 'undefined' && guide?.shown && !guide.plain ? (guide.nativeJourneyId ||= `${Date.now()}-${Math.random().toString(36).slice(2)}`) : null;
-    send({ journey, status, live: localStorage.getItem(OFF_KEY) !== tripKey(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
+    send({ journey, status, live: !islandCommandPending && !islandOff(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
@@ -371,7 +420,7 @@
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),
       target: speechTarget,
-      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving, etaSeconds: etaEstimated ? null : etaSeconds,
+      ...notificationSummary({ target: displayTarget, number, rail, boarding, left: Math.max(0, found.diff), moving, etaSeconds,
         doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }),
       moving,
       fastExit: fastTransfer ? "" : fastExit,
