@@ -286,7 +286,9 @@ struct RouteCard: View {
                                 ForEach(diagram.nodes.indices, id: \.self) { i in
                                     let node = diagram.nodes[i]
                                     let x = slot * (CGFloat(i) + 0.5)
-                                    if !node.passed && node.chevron.isEmpty {
+                                    let end = geometry.size.width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1)))
+                                    let start = geometry.size.width * CGFloat(diagram.passed)
+                                    if !node.passed && node.style != "skipped-stop" && node.chevron.isEmpty && x > start && x < end {
                                         if node.dot == "end" {
                                             Circle().strokeBorder(.white, lineWidth: 3.5).frame(width: 16, height: 16).position(x: x, y: dotY)
                                         } else if node.dot == "stop" {
