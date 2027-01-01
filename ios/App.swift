@@ -827,7 +827,7 @@ struct BusWeb: UIViewRepresentable {
                 }
                 guard let self else { return }
                 self.islandResetting = false
-                self.web?.evaluateJavaScript("window.__livBusIslandActionDone && window.__livBusIslandActionDone('\(action)')")
+                self.web?.evaluateJavaScript("window.__livBusIslandActionDone && window.__livBusIslandActionDone('\(action)')", completionHandler: nil)
             }
         }
 
