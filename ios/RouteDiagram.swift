@@ -248,7 +248,13 @@ struct RouteCard: View {
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
-    private var labelHeight: CGFloat { density == .island ? 22 : 23 }
+    private var labelFontSize: CGFloat { density == .island ? 9 : 9.5 }
+    // 여섯 칸의 좁은 폭을 기준으로 긴 이름에 필요한 줄 높이를 먼저 확보해요.
+    private var labelHeight: CGFloat {
+        let estimatedSlot: CGFloat = density == .island ? 39 : 42
+        let rows = diagram.nodes.map { nameLayout($0, width: estimatedSlot).lines.count }.max() ?? 1
+        return max(density == .island ? 22 : 23, CGFloat(rows) * labelFontSize * 1.24)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -321,45 +327,62 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 긴 이름은 전부 보이게 두 줄, 모자라면 세 줄로 나누고 실제 너비에 맞춰요.
-    private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
-        var lines = nameLines(node.name)
+    // 점은 원래 정류장명의 일부예요. 글자 크기는 고정하고 필요할 때만 자간을 줄여요.
+    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], spacing: CGFloat) {
         let strong = node.style == "bold" || node.style == "alert"
-        let base: CGFloat = density == .island ? 9 : 9.5
+        let base = labelFontSize
         let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, base, nil)
         func measure(_ line: String) -> CGFloat {
             let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
             return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
         }
-        func fitted() -> CGFloat {
-            let widest = lines.map(measure).max() ?? 0
-            return widest > width ? base * width / widest * 0.98 : base
+        let available = max(1, width - 1)
+        let maxTight = base * 0.13
+        var name = node.name
+        var note: String? = nil
+        for suffix in ["(미정차)", "(통과)"] where name.hasSuffix(" " + suffix) {
+            name = String(name.dropLast(suffix.count + 1))
+            note = suffix
+            break
         }
-        if fitted() < 7.5, let i = lines.indices.max(by: { measure(lines[$0]) < measure(lines[$1]) }), lines[i].count >= 8 {
-            let letters = Array(lines[i]), half = (letters.count + 1) / 2
-            lines.replaceSubrange(i...i, with: [String(letters[..<half]), String(letters[half...])])
-        }
-        // 세 줄도 두 줄 자리(22pt) 안에 들어가게 해서 칸 높이와 아래 줄은 그대로예요.
-        let size = max(1, min(lines.count > 2 ? 6.8 : base, fitted()))
-        return VStack(spacing: lines.count > 2 ? -1 : 0) {
-            ForEach(lines.indices, id: \.self) { i in
-                Text(lines[i]).lineLimit(1).minimumScaleFactor(0.5)
+        let letters = Array(name), n = letters.count
+        var scores = Array(repeating: CGFloat.infinity, count: n + 1)
+        var next = Array(repeating: 0, count: n)
+        scores[n] = 0
+        if n > 0 {
+            for i in stride(from: n - 1, through: 0, by: -1) {
+                for j in (i + 1)...n {
+                    let text = String(letters[i..<j]), w = measure(text)
+                    let gaps = CGFloat(max(0, j - i - 1))
+                    if j > i + 1 && w - maxTight * gaps > available { continue }
+                    let blank = max(0, available - w), tight = max(0, w - available)
+                    let punctuation: CGFloat = j < n && ".·ㆍ・,)".contains(letters[j]) ? 300 : 0
+                    let score = 10000 + blank * blank * 0.2 + tight * tight * 1.5 + punctuation + scores[j]
+                    if score <= scores[i] { scores[i] = score; next[i] = j }
+                }
             }
         }
-        .font(.app(size, strong ? .heavy : .medium))
+        var lines: [String] = []
+        var i = 0
+        while i < n {
+            let j = max(i + 1, next[i])
+            lines.append(String(letters[i..<j]))
+            i = j
+        }
+        if let note { lines.append(note) }
+        let tight = lines.map { max(0, (measure($0) - available) / CGFloat(max(1, $0.count - 1))) }.max() ?? 0
+        return (lines, -min(maxTight, tight))
     }
 
-    // (통과) 표시와 점으로 이은 이름은 그 자리에서, 긴 이름은 반씩 나눠요.
-    private func nameLines(_ name: String) -> [String] {
-        for note in ["(미정차)", "(통과)"] where name.hasSuffix(" " + note) {
-            return [String(name.dropLast(note.count + 1)), note]
+    private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
+        let layout = nameLayout(node, width: width)
+        let strong = node.style == "bold" || node.style == "alert"
+        return VStack(spacing: 0) {
+            ForEach(layout.lines.indices, id: \.self) { i in
+                Text(layout.lines[i]).font(.app(labelFontSize, strong ? .heavy : .medium))
+                    .tracking(layout.spacing).lineLimit(1).fixedSize(horizontal: true, vertical: true)
+            }
         }
-        if let dot = dotRange(name) {
-            return [String(name[..<dot.lowerBound]), String(name[dot.upperBound...])]
-        }
-        guard name.count >= 7 else { return [name] }
-        let letters = Array(name), half = (letters.count + 1) / 2
-        return [String(letters[..<half]), String(letters[half...])]
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
@@ -546,10 +569,6 @@ struct RouteCard: View {
             }
         }
     }
-}
-
-private func dotRange(_ name: String) -> Range<String.Index>? {
-    name.range(of: "[.·](?=[가-힣]{2})", options: .regularExpression)
 }
 
 // 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 둘을 번갈아 보여줘요.

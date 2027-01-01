@@ -6,8 +6,8 @@ settings:
   base:
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
-    CURRENT_PROJECT_VERSION: '108'
-    MARKETING_VERSION: '1.7.11'
+    CURRENT_PROJECT_VERSION: '109'
+    MARKETING_VERSION: '1.7.12'
 targets:
   LivBus:
     type: application

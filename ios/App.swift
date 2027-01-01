@@ -2,6 +2,7 @@ import ActivityKit
 import AVFoundation
 import CoreLocation
 import CoreMotion
+import Dispatch
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -101,6 +102,9 @@ struct BusWeb: UIViewRepresentable {
         private var pendingArrival: DispatchWorkItem?
         private var lastContent: Trip.ContentState?
         private var islandRotation: Task<Void, Never>?
+        private var islandPublishTask: Task<Void, Never>?
+        private var islandPublishToken = UUID()
+        private var pendingIslandContent: ActivityContent<Trip.ContentState>?
         private var islandResetting = false
         private var gpsTracking = false
         private var tripTracking = false
@@ -355,6 +359,7 @@ struct BusWeb: UIViewRepresentable {
             if left == 0, !continues {
                 islandRotation?.cancel()
                 islandRotation = nil
+                cancelIslandPublish()
                 guard notify else { return }
                 if let activity {
                     self.activity = nil
@@ -370,7 +375,7 @@ struct BusWeb: UIViewRepresentable {
             var activityState = next
             activityState.tick = tick
             let content = ActivityContent(state: activityState, staleDate: stale ? Date() : expires)
-            if let activity { Task { await activity.update(content) } }
+            if let activity { publishIsland(content, to: activity) }
             else { activity = try? Activity.request(attributes: Trip(number: number, endpoints: endpoints, rail: rail), content: content, pushType: nil) }
             if activity != nil {
                 lastContent = activityState
@@ -788,25 +793,58 @@ struct BusWeb: UIViewRepresentable {
             }
         }
 
-        // 전에 남은 것까지 모두 꺼요. 도착해서 곧 사라질 화면은 그대로 둬요.
-        // iOS가 앱 실행을 허용하는 동안 축소 화면의 두 정보를 번갈아 갱신해요.
+        // ActivityKit 갱신은 한 번에 하나만 보내고, 대기 중인 상태는 최신 것으로 교체합니다.
+        // API 조회와 글씨 교대가 겹쳐도 오래된 phase가 뒤늦게 덮어쓰지 않게 합니다.
+        @MainActor private func publishIsland(_ content: ActivityContent<Trip.ContentState>, to activity: Activity<Trip>) {
+            pendingIslandContent = content
+            guard islandPublishTask == nil else { return }
+            let token = islandPublishToken
+            islandPublishTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    guard let self, self.islandPublishToken == token, self.activity?.id == activity.id,
+                          let content = self.pendingIslandContent else { break }
+                    self.pendingIslandContent = nil
+                    await activity.update(content)
+                }
+                if let self, self.islandPublishToken == token { self.islandPublishTask = nil }
+            }
+        }
+
+        private func cancelIslandPublish() {
+            islandPublishToken = UUID()
+            islandPublishTask?.cancel()
+            islandPublishTask = nil
+            pendingIslandContent = nil
+        }
+
+        // 실행 시간이 허용되는 동안 단조 시계의 절대 3초 경계를 기준으로 교대합니다.
+        // update() 완료 시간은 다음 전환 시각에 더하지 않으며, 밀린 갱신은 한꺼번에 재생하지 않아요.
         @MainActor private func startIslandRotation() {
             guard islandRotation == nil else { return }
             islandRotation = Task { @MainActor [weak self] in
+                let interval: UInt64 = 3_000_000_000
+                let epoch = DispatchTime.now().uptimeNanoseconds
+                var lastSlot: UInt64 = 0
                 while !Task.isCancelled {
-                    do { try await Task.sleep(nanoseconds: 2_000_000_000) }
-                    catch { return }
-                    guard let self, let activity = self.activity, var state = self.lastContent else { return }
-                    state.alternate = !(state.alternate ?? false)
-                    state.compactPhase = ((state.compactPhase ?? 0) + 1) % 12
+                    let deadline = epoch + (lastSlot + 1) * interval
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    if deadline > now {
+                        do { try await Task.sleep(nanoseconds: deadline - now) }
+                        catch { return }
+                    }
+                    guard !Task.isCancelled, let self, let activity = self.activity, var state = self.lastContent else { return }
+                    let slot = (DispatchTime.now().uptimeNanoseconds - epoch) / interval
+                    guard slot > lastSlot else { continue }
+                    lastSlot = slot
+                    state.alternate = slot % 2 == 1
+                    state.compactPhase = Int(slot % 12)
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
-                    // 2초 교대 갱신에서도 유효한 전방 빛을 움직여요. 별도 타이머나 API 요청은 추가하지 않아요.
                     if state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
                         self.tick += 1
                         state.tick = self.tick
                     }
                     self.lastContent = state
-                    await activity.update(.init(state: state, staleDate: state.stale == true ? Date() : expires))
+                    self.publishIsland(.init(state: state, staleDate: state.stale == true ? Date() : expires), to: activity)
                 }
             }
         }
@@ -814,6 +852,7 @@ struct BusWeb: UIViewRepresentable {
         private func resetIsland(_ action: String) {
             guard !islandResetting else { return }
             islandResetting = true
+            cancelIslandPublish()
             islandRotation?.cancel()
             islandRotation = nil
             activity = nil
@@ -833,6 +872,7 @@ struct BusWeb: UIViewRepresentable {
 
         private func endActivities() {
             journey = nil
+            cancelIslandPublish()
             islandRotation?.cancel()
             islandRotation = nil
             activity = nil
