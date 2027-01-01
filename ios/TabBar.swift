@@ -93,6 +93,12 @@ struct GlassTabBar: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITabBar {
         let bar = UITabBar()
+        // 선택 탭에만 LivBus 청록색을 적용하고 시스템 유리 효과는 그대로 둡니다.
+        bar.tintColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 45/255, green: 212/255, blue: 191/255, alpha: 1)
+                : UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 1)
+        }
         bar.items = Self.tabs.enumerated().map { index, tab in
             let item = UITabBarItem(title: tab.title, image: tab.name == "board" ? Self.boardIcon() : tab.name == "route" ? Self.alightIcon() : Self.matchedSymbol(tab.icon), tag: index)
             if let font = UIFont(name: "Pretendard-SemiBold", size: 10) {

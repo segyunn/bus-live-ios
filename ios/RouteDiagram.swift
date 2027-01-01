@@ -363,12 +363,14 @@ struct RouteCard: View {
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
-        diagram.nodes.last?.right == true ? width : slot * (CGFloat(diagram.nodes.count) - 0.5)
+        guard let last = diagram.nodes.lastIndex(where: { !$0.name.isEmpty }) else { return 0 }
+        return min(width, slot * (CGFloat(last) + (diagram.nodes[last].right ? 1 : 0.5)))
     }
 
     // 생략 구간에서 끊기는 노선 선이에요. 끊긴 곳과 양 끝은 둥글게 처리해요.
     private func track(slot: CGFloat, width: CGFloat) -> Path {
-        var start = diagram.nodes.first?.left == true ? 0 : slot / 2
+        let firstVisible = diagram.nodes.firstIndex(where: { !$0.name.isEmpty }) ?? 0
+        var start = diagram.nodes.first?.left == true ? 0 : slot * (CGFloat(firstVisible) + 0.5)
         let gaps = diagram.nodes.indices.filter { diagram.nodes[$0].gap }.map { slot * CGFloat($0 + 1) }
         var path = Path()
         for (from, to) in gaps.map({ ($0 - 9, $0 + 9) }) + [(lineEnd(slot: slot, width: width), width)] {
@@ -452,6 +454,14 @@ struct RouteCard: View {
 
     @ViewBuilder private func dot(_ node: RouteDiagram.Node) -> some View {
         switch node.dot {
+        case "alight":
+            Text("하차")
+                .font(.app(9, .heavy))
+                .foregroundColor(.white)
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .background(Color(hex: "#0F766E"), in: Capsule())
+                .accessibilityLabel("하차 예정")
         case "target", "alert", "arrive":
             let border = node.dot == "target" ? "#F59E0B" : node.dot == "alert" ? "#EF4444" : "#0284C7"
             let fill = node.dot == "target" ? "#FEF3C7" : node.dot == "alert" ? "#FEE2E2" : "#E0F2FE"

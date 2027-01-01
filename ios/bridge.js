@@ -36,7 +36,7 @@
       }
       const between = !!chevron && chevron.classList.contains('pos-chevron-between');
       if (between) ratio = parseFloat(chevron.style.getPropertyValue('--between-ratio')) || 0.5;
-      const kind = ['turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
+      const kind = ['alight', 'turn', 'arrive', 'alert', 'target', 'end', 'passed', 'skipped-stop']
         .find(k => dot && dot.classList.contains('dot-' + k));
       return {
         name: fullName(label),

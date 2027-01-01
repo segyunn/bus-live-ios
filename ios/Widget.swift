@@ -51,6 +51,7 @@ struct LivBusStatusWidget: Widget {
                     Image(systemName: context.displayTrip.icon)
                         .font(.system(size: 14, weight: .semibold))
                     Text(compactLeadingName(context))
+                        .foregroundColor(compactShowsDestination(context) ? .white : Color.liveRoute(context.state.diagram.line))
                         .font(.app(15, .heavy))
                         .lineLimit(1).minimumScaleFactor(0.55)
                 }
@@ -107,16 +108,22 @@ struct LivBusStatusWidget: Widget {
         return StopCount(highlight: left == 0 ? "도착" : arriving ? "곧 도착" : "\(left)개", rest: left > 0 && !arriving ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
     }
     // 일반 접힘(좌우가 모두 보일 때)에서만 지하철 승차 열차의 실제 행선지를 교대해요.
-    private func compactLeadingName(_ context: ActivityViewContext<Trip>) -> String {
+    private func compactShowsDestination(_ context: ActivityViewContext<Trip>) -> Bool {
         let trip = context.displayTrip
         let destination = trip.endpoints.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trip.rail == true, context.state.boarding == true,
-              (destination.hasSuffix(" 행") || destination == "내선순환" || destination == "외선순환"),
-              (context.state.compactPhase ?? 0) % 2 == 1 else { return trip.shortNumber }
-        return destination
+        return trip.rail == true && context.state.boarding == true &&
+            (destination.hasSuffix(" 행") || destination == "내선순환" || destination == "외선순환") &&
+            (context.state.compactPhase ?? 0) % 2 == 1
+    }
+    private func compactLeadingName(_ context: ActivityViewContext<Trip>) -> String {
+        compactShowsDestination(context) ? context.displayTrip.endpoints.trimmingCharacters(in: .whitespacesAndNewlines) : context.displayTrip.shortNumber
     }
     private func compactRight(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
-        displayValue(context)
+        // 양쪽이 보이는 접힘에서만 곧 도착과 확인된 하차 문 방향을 교대해요.
+        if soon(context), let side = door(context), (context.state.compactPhase ?? 0) % 2 == 1 {
+            return (side, .white)
+        }
+        return displayValue(context)
     }
     @ViewBuilder private func compactSingle(_ context: ActivityViewContext<Trip>) -> some View {
         let values = rotationValues(context)
