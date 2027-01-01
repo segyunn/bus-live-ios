@@ -778,12 +778,12 @@ struct BusWeb: UIViewRepresentable {
             guard islandRotation == nil else { return }
             islandRotation = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
-                    do { try await Task.sleep(nanoseconds: 2_000_000_000) }
+                    do { try await Task.sleep(nanoseconds: 2_500_000_000) }
                     catch { return }
                     guard let self, let activity = self.activity, var state = self.lastContent else { return }
                     state.alternate = !(state.alternate ?? false)
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
-                    // 기존 3초 교대 갱신에서도 유효한 전방 빛을 움직여요. 별도 타이머나 API 요청은 추가하지 않아요.
+                    // 기존 2.5초 교대 갱신에서도 유효한 전방 빛을 움직여요. 별도 타이머나 API 요청은 추가하지 않아요.
                     if state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
                         self.tick += 1
                         state.tick = self.tick
