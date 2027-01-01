@@ -249,12 +249,8 @@ struct RouteCard: View {
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
     private var labelFontSize: CGFloat { density == .island ? 9 : 9.5 }
-    // 여섯 칸의 좁은 폭을 기준으로 긴 이름에 필요한 줄 높이를 먼저 확보해요.
-    private var labelHeight: CGFloat {
-        let estimatedSlot: CGFloat = density == .island ? 39 : 42
-        let rows = diagram.nodes.map { nameLayout($0, width: estimatedSlot).lines.count }.max() ?? 1
-        return max(density == .island ? 22 : 23, CGFloat(rows) * labelFontSize * 1.24)
-    }
+    // 이름 길이와 무관하게 항상 두 줄 높이로 고정해요.
+    private var labelHeight: CGFloat { labelFontSize * 2.48 }
 
     var body: some View {
         GeometryReader { geometry in
@@ -327,17 +323,15 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 점은 원래 정류장명의 일부예요. 글자 크기는 고정하고 필요할 때만 자간을 줄여요.
-    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], spacing: CGFloat) {
+    // 원래 이름과 글자 높이를 유지하고 최대 두 줄, 필요한 만큼만 가로 압축해요.
+    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat) {
         let strong = node.style == "bold" || node.style == "alert"
-        let base = labelFontSize
-        let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, base, nil)
+        let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, labelFontSize, nil)
         func measure(_ line: String) -> CGFloat {
             let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
             return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
         }
-        let available = max(1, width - 1)
-        let maxTight = base * 0.13
+        let available = max(1, width - 2)
         var name = node.name
         var note: String? = nil
         for suffix in ["(미정차)", "(통과)"] where name.hasSuffix(" " + suffix) {
@@ -345,33 +339,19 @@ struct RouteCard: View {
             note = suffix
             break
         }
-        let letters = Array(name), n = letters.count
-        var scores = Array(repeating: CGFloat.infinity, count: n + 1)
-        var next = Array(repeating: 0, count: n)
-        scores[n] = 0
-        if n > 0 {
-            for i in stride(from: n - 1, through: 0, by: -1) {
-                for j in (i + 1)...n {
-                    let text = String(letters[i..<j]), w = measure(text)
-                    let gaps = CGFloat(max(0, j - i - 1))
-                    if j > i + 1 && w - maxTight * gaps > available { continue }
-                    let blank = max(0, available - w), tight = max(0, w - available)
-                    let punctuation: CGFloat = j < n && ".·ㆍ・,)".contains(letters[j]) ? 300 : 0
-                    let score = 10000 + blank * blank * 0.2 + tight * tight * 1.5 + punctuation + scores[j]
-                    if score <= scores[i] { scores[i] = score; next[i] = j }
-                }
+        let letters = Array(name)
+        var lines = [name], widest = measure(name)
+        if note == nil && widest > available && letters.count > 1 {
+            var best = CGFloat.infinity
+            for i in 1..<letters.count {
+                let a = String(letters[..<i]), b = String(letters[i...])
+                let aw = measure(a), bw = measure(b), w = max(aw, bw)
+                let score = w + abs(aw - bw) * 0.04 + (".·ㆍ・,)".contains(letters[i]) ? available * 0.22 : 0)
+                if score < best { best = score; lines = [a, b]; widest = w }
             }
         }
-        var lines: [String] = []
-        var i = 0
-        while i < n {
-            let j = max(i + 1, next[i])
-            lines.append(String(letters[i..<j]))
-            i = j
-        }
-        if let note { lines.append(note) }
-        let tight = lines.map { max(0, (measure($0) - available) / CGFloat(max(1, $0.count - 1))) }.max() ?? 0
-        return (lines, -min(maxTight, tight))
+        if let note { lines.append(note); widest = max(widest, measure(note)) }
+        return (lines, min(1, available / max(1, widest)))
     }
 
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
@@ -380,9 +360,13 @@ struct RouteCard: View {
         return VStack(spacing: 0) {
             ForEach(layout.lines.indices, id: \.self) { i in
                 Text(layout.lines[i]).font(.app(labelFontSize, strong ? .heavy : .medium))
-                    .tracking(layout.spacing).lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                    .scaleEffect(x: layout.scale, y: 1, anchor: .center)
+                    .frame(width: width, height: labelHeight / 2)
             }
         }
+        .clipped()
+        .accessibilityLabel(node.name)
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {
