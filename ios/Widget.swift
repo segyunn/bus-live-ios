@@ -89,18 +89,17 @@ struct LivBusStatusWidget: Widget {
               side == "왼쪽" || side == "오른쪽" else { return nil }
         return side
     }
+    private func rotationValues(_ context: ActivityViewContext<Trip>) -> [(text: String, color: Color)] {
+        var values: [(text: String, color: Color)] = [("\(context.state.left)개", .white)]
+        if let minute = minutes(context) { values.append((minute, Color(hex: "#8ED8FF"))) }
+        if let side = door(context) { values.append((side, .white)) }
+        return values
+    }
     private func displayValue(_ context: ActivityViewContext<Trip>) -> (text: String, color: Color) {
-        let left = context.state.left
-        if left == 0 { return ("도착", Color(hex: "#FF6B5E")) }
+        if context.state.left == 0 { return ("도착", Color(hex: "#FF6B5E")) }
         if soon(context) { return ("곧 도착", Color(hex: "#FF6B5E")) }
-        let doorSide = door(context)
-        let phase = context.state.compactPhase ?? 0
-        if doorSide != nil && phase == 2 { return (doorSide!, .white) }
-        let showMinutes = doorSide != nil ? phase == 1 : context.state.alternate == true
-        if showMinutes, let minute = minutes(context) {
-            return (minute, Color(hex: "#8ED8FF"))
-        }
-        return ("\(left)개", .white)
+        let values = rotationValues(context)
+        return values[(context.state.compactPhase ?? 0) % values.count]
     }
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
@@ -111,15 +110,18 @@ struct LivBusStatusWidget: Widget {
         displayValue(context)
     }
     @ViewBuilder private func compactSingle(_ context: ActivityViewContext<Trip>) -> some View {
-        let phase = context.state.compactPhase ?? 0
-        if soon(context) {
+        let values = rotationValues(context)
+        let phase = (context.state.compactPhase ?? 0) % (values.count + 1)
+        if context.state.left == 0 {
+            CompactIslandLabel(text: "도착", color: Color(hex: "#FF6B5E"), narrow: true)
+        } else if soon(context) {
             CompactIslandLabel(text: "곧 도착", color: Color(hex: "#FF6B5E"), narrow: true)
         } else if phase == 0 {
             Image(systemName: context.displayTrip.icon)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(Color.liveRoute(context.state.diagram.line))
         } else {
-            let value = displayValue(context)
+            let value = values[phase - 1]
             CompactIslandLabel(text: value.text, color: value.color, narrow: true)
         }
     }

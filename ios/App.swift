@@ -798,7 +798,7 @@ struct BusWeb: UIViewRepresentable {
                     catch { return }
                     guard let self, let activity = self.activity, var state = self.lastContent else { return }
                     state.alternate = !(state.alternate ?? false)
-                    state.compactPhase = ((state.compactPhase ?? 0) + 1) % 3
+                    state.compactPhase = ((state.compactPhase ?? 0) + 1) % 12
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     // 2초 교대 갱신에서도 유효한 전방 빛을 움직여요. 별도 타이머나 API 요청은 추가하지 않아요.
                     if state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
