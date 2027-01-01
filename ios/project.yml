@@ -1,4 +1,4 @@
-name: LivBus
+name: BusLive
 options:
   deploymentTarget:
     iOS: '17.0'
@@ -9,7 +9,7 @@ settings:
     CURRENT_PROJECT_VERSION: '99'
     MARKETING_VERSION: '1.7.2'
 targets:
-  LivBus:
+  BusLive:
     type: application
     platform: iOS
     sources: [App.swift, Trip.swift, TripAlerts.swift, RouteDiagram.swift, bridge.js, TabBar.swift, Assets.xcassets, Pretendard-SemiBold.otf, Sounds]
@@ -33,9 +33,9 @@ targets:
         INFOPLIST_KEY_NSMotionUsageDescription: 지하철의 출발과 정차를 감지해 현재 역을 맞춰요.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     dependencies:
-      - target: LivBusStatusWidget
+      - target: BusWidget
         embed: true
-  LivBusStatusWidget:
+  BusWidget:
     type: app-extension
     platform: iOS
     sources: [Widget.swift, FavoriteArrivalWidget.swift, Trip.swift, RouteDiagram.swift, Pretendard-Regular.otf, Pretendard-Medium.otf, Pretendard-SemiBold.otf, Pretendard-Bold.otf, Pretendard-ExtraBold.otf, Pretendard-Black.otf]
@@ -54,7 +54,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: livbus.app.widget
         SKIP_INSTALL: YES
 schemes:
-  LivBus:
+  BusLive:
     build:
       targets:
-        LivBus: all
+        BusLive: all
