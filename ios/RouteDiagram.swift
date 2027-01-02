@@ -9,6 +9,8 @@ struct RouteDiagram: Codable, Hashable {
         var passed: Bool
         var alertKind: String? = nil
         var isAlight: Bool? = nil
+        var nameParts: [String]? = nil
+        var subName: String? = nil
         var alightMarker: Bool { isAlight == true || dot == "alight" || mark == "하차" }
     }
     var nodes: [Node]
@@ -273,9 +275,9 @@ struct RouteCard: View {
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 26.5 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
-    private var labelFontSize: CGFloat { density == .island ? 10.5 : 9.5 }
+    private var labelFontSize: CGFloat { density == .island ? 12 : 9.5 }
     // 글씨는 키우되 노선도 전체 높이는 종전과 같게 유지해요.
-    private var labelHeight: CGFloat { (density == .island ? 9 * 2.48 + 1.5 : 9.5 * 2.48) }
+    private var labelHeight: CGFloat { density == .island ? 25 : 9.5 * 2.48 }
 
     var body: some View {
         GeometryReader { geometry in
@@ -350,15 +352,13 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 한 번에 최대 두 줄. 넘치면 글자를 누르지 않고 1.5초마다 한 줄씩 위로 넘겨요.
-    // 동작 줄이기를 켠 경우에만 좁혀서 한 화면에 담아요.
+    // 의미 단위는 웹에서 전달하고, 구버전 웹에서도 주요 역명은 같은 기준으로 나눠요.
     private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, roll: Bool, note: String?) {
         let strong = node.style == "bold" || node.style == "alert"
         func measure(_ line: String) -> CGFloat {
             textWidth(line, size: labelFontSize, face: strong ? "ExtraBold" : "Medium")
         }
         let available = max(1, width - 2)
-        let marks = ".·ㆍ・,)"
         var name = node.name
         var note: String? = nil
         for suffix in ["(미정차)", "(통과)"] where name.hasSuffix(" " + suffix) {
@@ -366,33 +366,37 @@ struct RouteCard: View {
             note = suffix
             break
         }
-        let letters = Array(name)
+        if note == nil, let sub = node.subName, !sub.isEmpty { note = sub }
+        let shown = note == nil ? 2 : 1
+        let overrides: [String: [String]] = [
+            "성신여대입구": ["성신여대", "입구"],
+            "동대문역사문화공원": ["동대문역사", "문화공원"],
+            "천호역3번출구.현대백화점": ["천호역", "3번출구.", "현대백화점"],
+            "사랑플러스병원건강검진센터": ["사랑플러스", "병원건강", "검진센터"]
+        ]
+        let semantic = node.nameParts.flatMap { $0.joined() == name && $0.count > 1 ? $0 : nil } ?? overrides[name]
+        let pieces = semantic ?? name.map(String.init)
         var lines = [name], widest = measure(name)
-        if widest > available, note == nil, letters.count > 1 {
+        if widest > available, shown > 1, pieces.count > 1 {
             var best = CGFloat.infinity
-            for i in 1..<letters.count {
-                let a = String(letters[..<i]), b = String(letters[i...])
+            for i in 1..<pieces.count {
+                let a = pieces[..<i].joined(), b = pieces[i...].joined()
                 let aw = measure(a), bw = measure(b), w = max(aw, bw)
-                var score: CGFloat = w + abs(aw - bw) * 0.04
-                if marks.contains(letters[i]) { score += available * 0.22 }
+                let penalty = b.first.map { ".·ㆍ・,)".contains($0) } == true ? available * 0.22 : 0
+                let score = w + abs(aw - bw) * 0.04 + penalty
                 if score < best { best = score; lines = [a, b]; widest = w }
             }
         }
-        if !reduceMotion && widest > available {
-            // 글자 단위로 줄을 채워요.
-            var wrapped = [""]
-            for letter in letters {
-                let line = wrapped[wrapped.count - 1]
-                if !line.isEmpty && measure(line + String(letter)) > available {
-                    wrapped.append(letter == " " ? "" : String(letter))
-                } else {
-                    wrapped[wrapped.count - 1] = line + String(letter)
-                }
-            }
-            return (wrapped, 1, wrapped.count > (note == nil ? 2 : 1), note)
+        let scale = min(1, available / max(1, widest))
+        if scale >= 0.78 || reduceMotion { return (lines, scale, false, note) }
+        var wrapped = [String]()
+        for piece in pieces {
+            if let last = wrapped.last, measure(last + piece) <= available {
+                wrapped[wrapped.count - 1] = last + piece
+            } else { wrapped.append(piece) }
         }
-        if let note { widest = max(widest, measure(note)) }
-        return (lines, min(1, available / max(1, widest)), false, note)
+        let rollScale = min(1, available / max(1, wrapped.map(measure).max() ?? 1))
+        return (wrapped, rollScale, wrapped.count > shown, note)
     }
 
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
@@ -426,12 +430,20 @@ struct RouteCard: View {
             }
             .frame(width: width, height: CGFloat(layout.roll ? shown : count) * lineHeight, alignment: .top)
             .clipped()
-            if let note = layout.note { text(note) }
+            if let note = layout.note {
+                let sub = note != "(통과)" && note != "(미정차)"
+                let size = sub ? labelFontSize * 0.76 : labelFontSize * 0.92
+                Text(note).font(.app(size, .semibold))
+                    .foregroundColor(sub ? faint : nil)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                    .scaleEffect(x: min(1, width / max(1, textWidth(note, size: size, face: "SemiBold"))), y: 1)
+                    .frame(width: width, height: lineHeight)
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: nameStep)
         .frame(width: width, height: labelHeight, alignment: .top)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(node.name)
+        .accessibilityLabel([node.name, node.subName ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
     }
 
     private func lineEnd(slot: CGFloat, width: CGFloat) -> CGFloat {

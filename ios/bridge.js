@@ -5,7 +5,7 @@
   const send = value => window.webkit.messageHandlers.livBus.postMessage(value);
   window.__livBusWidgetCopy = code => send({ widgetFavoriteCopy: code });
   window.__livBusWidgetCopied = () => { if (typeof showToast === "function") showToast("위젯용 즐겨찾기 목록을 복사했어요"); };
-  const percent = value => (parseFloat(value) || 0) / 100;
+  const percent = value => (Number(String(value || '').match(/(-?\d+(?:\.\d+)?)\s*%/)?.[1]) || 0) / 100;
 
   function readDiagram() {
     const track = document.querySelector('#live-subway .subway-track');
@@ -49,6 +49,9 @@
         .find(k => dot && dot.classList.contains('dot-' + k));
       return {
         name: fullName(label),
+        nameParts: typeof stationNameParts === 'function' ? stationNameParts(fullName(label).replace(/\s*\((?:통과|미정차)\)$/,'')) : null,
+        subName: label.querySelector('.st-diagram-sub')?.textContent.trim() ||
+          (isRail() && typeof stationSub === 'function' ? stationSub(fullName(label).replace(/\s*\((?:통과|미정차)\)$/,''), typeof metro !== 'undefined' ? metro?.lineOf?.get(state.routeObj.raw_no)?.region || '수도권' : '수도권').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim() : ''),
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
         dot: isAlight ? 'alight' : dot ? (kind || 'stop') : '',
         isAlight: Boolean(isAlight),

@@ -913,7 +913,8 @@ struct BusWeb: UIViewRepresentable {
                     state.nameStep = Int(slot) * 2
                     // 긴 환승 안내나 역 이름이 있을 때만 중간에 더 갱신해요.
                     // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
-                    let long = state.transfer?.isEmpty == false || state.diagram.nodes.contains { $0.name.count >= 8 }
+                    let nameRoll = state.diagram.nodes.contains { $0.name.count >= 8 || ($0.subName?.isEmpty == false && $0.name.count >= 5) }
+                    let long = state.transfer?.isEmpty == false || nameRoll
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     if !long, state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
                         self.tick += 1
@@ -925,7 +926,7 @@ struct BusWeb: UIViewRepresentable {
                     // 1초에는 긴 환승 안내를 흘리고, 1.5초에는 두 줄에 안 들어가는 이름을 한 줄 넘겨요.
                     var steps: [(after: UInt64, slide: Bool)] = []
                     if state.transfer?.isEmpty == false { steps.append((1_000_000_000, true)) }
-                    if state.diagram.nodes.contains(where: { $0.name.count >= 8 }) { steps.append((1_500_000_000, false)) }
+                    if nameRoll { steps.append((1_500_000_000, false)) }
                     for (order, step) in steps.enumerated() {
                         let stepAt = epoch + slot * interval + step.after
                         let current = DispatchTime.now().uptimeNanoseconds
