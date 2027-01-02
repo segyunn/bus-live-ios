@@ -1,0 +1,174 @@
+--- a/ios/App.swift
++++ b/ios/App.swift
+@@ -983,65 +983,55 @@
+             pendingIslandContent = nil
+         }
+ 
+-        // 실행 시간이 허용되는 동안 단조 시계의 절대 3초 경계를 기준으로 교대합니다.
+-        // update() 완료 시간은 다음 전환 시각에 더하지 않으며, 밀린 갱신은 한꺼번에 재생하지 않아요.
++        // 단조 시계의 절대 경계를 사용합니다. 늦게 깨어나면 지난 화면을 재생하지 않고 현재 화면만 보내요.
+         @MainActor private func startIslandRotation() {
+             guard islandRotation == nil else { return }
+             islandRotation = Task { @MainActor [weak self] in
+-                let interval: UInt64 = 3_000_000_000
++                let interval: UInt64 = 5_000_000_000
++                let nameInterval = interval / 2
++                let slideDelay: UInt64 = 1_000_000_000 // 기존 환승 문구의 페이지 내 슬라이드 오프셋
+                 let epoch = DispatchTime.now().uptimeNanoseconds
+-                var lastSlot: UInt64 = 0
++                var deadline: UInt64 = 0
++                var waveSlot: UInt64?
+                 while !Task.isCancelled {
+-                    let deadline = epoch + (lastSlot + 1) * interval
+-                    let now = DispatchTime.now().uptimeNanoseconds
+-                    if deadline > now {
+-                        do { try await Task.sleep(nanoseconds: deadline - now) }
++                    let current = DispatchTime.now().uptimeNanoseconds - epoch
++                    if deadline > current {
++                        do { try await Task.sleep(nanoseconds: deadline - current) }
+                         catch { return }
+                     }
+                     guard !Task.isCancelled, let self, let activity = self.activity, var state = self.lastContent else { return }
+-                    let slot = (DispatchTime.now().uptimeNanoseconds - epoch) / interval
+-                    guard slot > lastSlot else { continue }
+-                    lastSlot = slot
++                    let elapsed = DispatchTime.now().uptimeNanoseconds - epoch
++                    guard elapsed >= deadline else { continue }
++                    let slot = elapsed / interval
++                    let inSlot = elapsed % interval
++                    let hasTransfer = state.transfer?.isEmpty == false
++                    let nameRoll = state.diagram.nodes.contains { $0.name.count >= 7 || ($0.subName.map { $0.count >= 5 } ?? false) || ($0.subName?.isEmpty == false && $0.name.count >= 5) }
++                    let firstEffect = hasTransfer ? slideDelay : nameRoll ? nameInterval : 0
++
+                     state.alternate = slot % 2 == 1
+                     state.compactPhase = Int(slot % 12)
+                     state.rotation = Int(slot)
+-                    state.slid = false
+-                    state.nameStep = Int(slot) * 2
+-                    // 긴 환승 안내나 역 이름이 있을 때만 중간에 더 갱신해요.
+-                    // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
+-                    let nameRoll = state.diagram.nodes.contains { $0.name.count >= 8 || ($0.subName.map { $0.count >= 5 } ?? false) || ($0.subName?.isEmpty == false && $0.name.count >= 5) }
+-                    let long = state.transfer?.isEmpty == false || nameRoll
+-                    let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
+-                    if !long, state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
+-                        self.tick += 1
+-                        state.tick = self.tick
++                    state.slid = hasTransfer && inSlot >= slideDelay
++                    // 기존 두 줄 창과 한 줄 이동은 유지하고, 중간 단계만 2.5초로 맞춰요.
++                    state.nameStep = Int(slot) * 2 + (nameRoll && inSlot >= nameInterval ? 1 : 0)
++                    let now = Date()
++                    let expires = (state.checkedAt ?? now).addingTimeInterval(Trip.freshSeconds(self.rail))
++                    if slot > 0 || (firstEffect > 0 && inSlot >= firstEffect) {
++                        if waveSlot != slot, inSlot >= firstEffect {
++                            waveSlot = slot
++                            if state.stale != true, expires > now, state.diagram.waveEnabled == true {
++                                self.tick += 1
++                                state.tick = self.tick
++                            }
++                        }
++                        self.lastContent = state
++                        self.publishIsland(.init(state: state, staleDate: state.stale == true ? now : expires), to: activity)
+                     }
+-                    self.lastContent = state
+-                    self.publishIsland(.init(state: state, staleDate: state.stale == true ? Date() : expires), to: activity)
+-                    guard long else { continue }
+-                    // 1초에는 긴 환승 안내를 흘리고, 1.5초에는 두 줄에 안 들어가는 이름을 한 줄 넘겨요.
+-                    var steps: [(after: UInt64, slide: Bool)] = []
+-                    if state.transfer?.isEmpty == false { steps.append((1_000_000_000, true)) }
+-                    if nameRoll { steps.append((1_500_000_000, false)) }
+-                    for (order, step) in steps.enumerated() {
+-                        let stepAt = epoch + slot * interval + step.after
+-                        let current = DispatchTime.now().uptimeNanoseconds
+-                        if stepAt > current {
+-                            do { try await Task.sleep(nanoseconds: stepAt - current) }
+-                            catch { return }
+-                        }
+-                        guard !Task.isCancelled, self.activity?.id == activity.id,
+-                              var moved = self.lastContent, moved.rotation == Int(slot) else { break }
+-                        if step.slide { moved.slid = true }
+-                        else { moved.nameStep = Int(slot) * 2 + 1 }
+-                        let until = (moved.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
+-                        if order == 0, moved.stale != true, until > Date(), moved.diagram.waveEnabled == true {
+-                            self.tick += 1
+-                            moved.tick = self.tick
+-                        }
+-                        self.lastContent = moved
+-                        self.publishIsland(.init(state: moved, staleDate: moved.stale == true ? Date() : until), to: activity)
+-                    }
++
++                    let slotStart = slot * interval
++                    if hasTransfer, inSlot < slideDelay { deadline = slotStart + slideDelay }
++                    else if nameRoll, inSlot < nameInterval { deadline = slotStart + nameInterval }
++                    else { deadline = slotStart + interval }
+                 }
+             }
+         }
+--- a/ios/RouteDiagram.swift
++++ b/ios/RouteDiagram.swift
+@@ -76,11 +76,21 @@
+     var unit = "번"
+     var guidance = ""
+     var countTint: Color = Color(hex: "#FF6B5E")
++    var vehicleIcon: String? = nil
+ 
+     var body: some View {
+         VStack(spacing: 0) {
+             HStack(alignment: .lastTextBaseline, spacing: 8) {
+-                RouteNumber(number: number, color: numberColor, size: 28, unit: unit)
++                HStack(alignment: .lastTextBaseline, spacing: 5) {
++                    if let vehicleIcon {
++                        Image(systemName: vehicleIcon)
++                            .font(.system(size: 16, weight: .semibold))
++                            .foregroundColor(numberColor)
++                            .fixedSize()
++                            .accessibilityHidden(true)
++                    }
++                    RouteNumber(number: number, color: numberColor, size: 28, unit: unit)
++                }
+                 Spacer(minLength: 0)
+                 StopCount(highlight: highlight, rest: rest, size: 28, tint: countTint)
+             }
+@@ -229,7 +239,7 @@
+         return min(numberSize, 80 / CGFloat(number.count))
+     }
+     static let countSize: CGFloat = 27
+-    // 펼친 화면의 역명과 '방화 행'은 같은 글자 크기를 사용합니다.
++    // 펼친 화면의 방면 안내 크기는 노선도 역명과 별도로 유지합니다.
+     static let destinationSize: CGFloat = 13
+     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
+     static let sideInset: CGFloat = 14
+@@ -298,9 +308,10 @@
+     private var dotY: CGFloat { density == .island ? 16 : 23 }
+     private var labelTop: CGFloat { density == .island ? 26.5 : 36 }
+     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
+-    private var labelFontSize: CGFloat { density == .island ? IslandLayout.destinationSize : 9.5 }
+-    // 확대 아일랜드에서만 두 줄의 13pt 글자가 잘리지 않도록 줄 높이를 확보해요.
+-    private var labelHeight: CGFloat { density == .island ? 31 : 9.5 * 2.48 }
++    private var labelFontSize: CGFloat { density == .island ? 14.5 : 10.5 }
++    private var noteFontBase: CGFloat { density == .island ? 13 : 9.5 }
++    // 노선도의 두 이름 줄에만 높이를 더 주고, 다른 텍스트의 글자 크기는 유지해요.
++    private var labelHeight: CGFloat { density == .island ? 34 : 10.5 * 2.48 }
+     private var labelInset: CGFloat { density == .island ? 3 : 7 }
+ 
+     var body: some View {
+@@ -444,7 +455,7 @@
+         let subtitle = layout.note.map { $0 != "(통과)" && $0 != "(미정차)" } ?? false
+         let lineHeight = labelHeight / 2
+         let mainRows = layout.lines.map { LabelRow(text: $0, size: labelFontSize, scale: layout.scale, subtitle: false, strong: strong) }
+-        let noteSize = labelFontSize * (subtitle ? 0.76 : 0.92)
++        let noteSize = noteFontBase * (subtitle ? 0.76 : 0.92)
+         let notes = layout.note.map { subtitle ? subtitleLines($0, width: width, size: noteSize) : [$0] } ?? []
+         let noteRows = notes.map { LabelRow(text: $0, size: noteSize,
+             scale: min(1, width / max(1, textWidth($0, size: noteSize, face: "SemiBold"))),
+--- a/ios/Widget.swift
++++ b/ios/Widget.swift
+@@ -74,7 +74,8 @@
+         return RouteHeader(number: context.displayTrip.number, endpoints: context.displayTrip.endpoints,
+                            highlight: count.highlight, rest: count.rest, detail: detail(context),
+                            numberColor: Color.liveRoute(context.state.diagram.line), unit: context.displayTrip.unit,
+-                           guidance: context.state.diagram.guidance ?? "", countTint: count.tint)
++                           guidance: context.state.diagram.guidance ?? "", countTint: count.tint,
++                           vehicleIcon: context.displayTrip.icon)
+     }
+     private func rotation(_ context: ActivityViewContext<Trip>) -> Int {
+         context.state.rotation ?? (context.state.alternate == true ? 1 : 0)
