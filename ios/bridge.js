@@ -38,7 +38,10 @@
         crowdColor = rgb ? '#' + rgb.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('') : '';
       }
       const between = !!chevron && chevron.classList.contains('pos-chevron-between');
-      if (between) ratio = parseFloat(chevron.style.getPropertyValue('--between-ratio')) || 0.5;
+      if (between) {
+        const value = parseFloat(chevron.style.getPropertyValue('--between-ratio'));
+        ratio = Number.isFinite(value) ? Math.max(0, Math.min(0.99, value)) : 0.5;
+      }
       const ord = state.stations?.[Number(node.dataset.i)]?.ord;
       const isAlight = state.alarmMode === 'BOARD' && (dot?.classList.contains('dot-alight') ||
         (alightOrd != null && ord === alightOrd && !dot?.classList.contains('dot-passed') && !dot?.classList.contains('dot-skipped-stop')));
