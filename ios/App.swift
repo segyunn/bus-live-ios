@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import AVFoundation
 import CoreLocation
 import CoreMotion
@@ -7,6 +8,30 @@ import SwiftUI
 import UserNotifications
 import WebKit
 
+struct LivBusHomeIntent: AppIntent {
+    static var title: LocalizedStringResource = "집으로 길 찾기"
+    static var openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set("home", forKey: "livbus.pendingCommute")
+        NotificationCenter.default.post(name: Notification.Name("LivBusCommute"), object: nil)
+        return .result()
+    }
+}
+struct LivBusWorkIntent: AppIntent {
+    static var title: LocalizedStringResource = "회사로 길 찾기"
+    static var openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set("work", forKey: "livbus.pendingCommute")
+        NotificationCenter.default.post(name: Notification.Name("LivBusCommute"), object: nil)
+        return .result()
+    }
+}
+struct LivBusShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: LivBusHomeIntent(), phrases: ["\(.applicationName)에서 집으로 길 찾기"], shortTitle: "집으로", systemImageName: "house")
+        AppShortcut(intent: LivBusWorkIntent(), phrases: ["\(.applicationName)에서 회사로 길 찾기"], shortTitle: "회사로", systemImageName: "building.2")
+    }
+}
 @main struct LivBusApp: App {
     var body: some Scene { WindowGroup { Root() } }
 }
@@ -65,6 +90,7 @@ struct BusWeb: UIViewRepresentable {
         web.addGestureRecognizer(swipe)
         context.coordinator.web = web
         web.uiDelegate = context.coordinator
+        web.navigationDelegate = context.coordinator
         nav.web = web
         web.load(URLRequest(url: URL(string: "https://\(Self.host)/")!))
         #if targetEnvironment(simulator)
@@ -80,7 +106,7 @@ struct BusWeb: UIViewRepresentable {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "livBus")
     }
 
-    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandler, CLLocationManagerDelegate, UNUserNotificationCenterDelegate, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         weak var web: WKWebView?
         private let location = CLLocationManager()
         private let motion = CMMotionManager()
@@ -109,6 +135,9 @@ struct BusWeb: UIViewRepresentable {
         private var gpsTracking = false
         private var tripTracking = false
         private var locationRunning = false
+        private var heartbeat: Timer?
+        private var lastFix: Date?
+        private var commuteSending = false
         private var rail = false
 
         private let nav: Nav
@@ -122,6 +151,8 @@ struct BusWeb: UIViewRepresentable {
             for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged), name: name, object: nil)
             }
+            NotificationCenter.default.addObserver(self, selector: #selector(resumeTracking), name: UIApplication.didBecomeActiveNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(deliverCommute), name: Notification.Name("LivBusCommute"), object: nil)
             location.desiredAccuracy = kCLLocationAccuracyHundredMeters
             location.distanceFilter = 50
             location.pausesLocationUpdatesAutomatically = false
@@ -131,13 +162,52 @@ struct BusWeb: UIViewRepresentable {
         }
 
         func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-            guard tripTracking && (gpsTracking || UIApplication.shared.applicationState == .background),
-                  let fix = locations.last, fix.horizontalAccuracy >= 0 else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
+            guard tripTracking, let fix = locations.last, fix.horizontalAccuracy >= 0 else { return }
+            lastFix = fix.timestamp
+            guard gpsTracking || UIApplication.shared.applicationState == .background else { return } // 정확도가 낮아도 버스·열차 정보는 새로 받아요.
             let here = fix.coordinate
             web?.evaluateJavaScript("window.__busTick && window.__busTick(\(here.latitude), \(here.longitude), \(fix.timestamp.timeIntervalSince1970 * 1000), \(fix.horizontalAccuracy))")
         }
 
         func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+        @objc private func resumeTracking() {
+            updateLocationTracking()
+            if tripTracking { web?.evaluateJavaScript("window.__busHeartbeat && window.__busHeartbeat(true)") }
+            deliverCommute()
+            pushDiagnostics()
+        }
+        @objc private func deliverCommute() {
+            guard !commuteSending, web?.url?.host == BusWeb.host, let target = UserDefaults.standard.string(forKey: "livbus.pendingCommute"),
+                  ["home","work"].contains(target), let web else { return }
+            commuteSending = true
+            web.evaluateJavaScript("window.__livBusCommute ? window.__livBusCommute('\(target)') : false") { [weak self] result, _ in
+                self?.commuteSending = false
+                if result as? Bool == true && UserDefaults.standard.string(forKey: "livbus.pendingCommute") == target {
+                    UserDefaults.standard.removeObject(forKey: "livbus.pendingCommute")
+                }
+            }
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard webView.url?.host == BusWeb.host else { return }
+            resumeTracking()
+        }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.reload()
+        }
+        private func pushDiagnostics() {
+            guard web?.url?.host == BusWeb.host else { return }
+            let permission = location.authorizationStatus.rawValue
+            let age = lastFix.map { max(0, Int(Date().timeIntervalSince($0))) } ?? -1
+            let active = tripTracking, running = locationRunning
+            let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+            let island = activity != nil
+            UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+                let notifications = settings.authorizationStatus.rawValue
+                DispatchQueue.main.async {
+                    self?.web?.evaluateJavaScript("window.__livBusDiagnostic && window.__livBusDiagnostic({permission:\(permission), age:\(age), tracking:\(active), running:\(running), islandAllowed:\(allowed), island:\(island), notifications:\(notifications)})")
+                }
+            }
+        }
 
         func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { updateLocationTracking() }
 
@@ -255,6 +325,7 @@ struct BusWeb: UIViewRepresentable {
                 setMotion(enabled)
                 return
             }
+            if data["diagnostics"] as? Bool == true { pushDiagnostics(); return }
             if let enabled = data["trackingActive"] as? Bool {
                 tripTracking = enabled
                 updateLocationTracking()
@@ -731,10 +802,12 @@ struct BusWeb: UIViewRepresentable {
         private func speak() {
             guard let text = pendingSpeech, audioAllowed else { stopSound(); return }
             pendingSpeech = nil
-            // 화면 및 배너의 번호는 유지하고, 음성만 칸과 문을 명확하게 읽어요.
-            let ordinals = ["", "첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"]
-            func ordinal(_ number: Int) -> String {
-                number > 0 && number < ordinals.count ? ordinals[number] + " 번째" : "\(number) 번째"
+            // 음성에서만 짧은 한자어 번호와 자연스러운 쉼을 사용합니다.
+            let digits = ["영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+            func numberWord(_ number: Int) -> String {
+                if number < 10 { return digits[number] }
+                if number < 100 { return (number < 20 ? "십" : digits[number / 10] + "십") + (number % 10 == 0 ? "" : digits[number % 10]) }
+                return String(number)
             }
             let speechText = text.components(separatedBy: ".").map { part -> String in
                 guard part.contains("빠른 하차") || part.contains("빠른 환승"),
@@ -745,17 +818,17 @@ struct BusWeb: UIViewRepresentable {
                     guard let car = Int(source.substring(with: match.range(at: 1))),
                           let door = Int(source.substring(with: match.range(at: 2))),
                           let range = Range(match.range, in: result) else { continue }
-                    result.replaceSubrange(range, with: "\(ordinal(car)) 칸, \(ordinal(door)) 문")
+                    result.replaceSubrange(range, with: "\(numberWord(car)), 다시 \(numberWord(door))")
                 }
                 return result
             }.joined(separator: ".").replacingOccurrences(of: #"(?i)\bDDP\b"#, with: "디디피", options: .regularExpression)
             let numbered = pronounceMinutes(pronounceBusNumbers(speechText))
             // 「여섯개 전」처럼 붙여 읽어야 자연스러워요. 화면·알림 글자는 그대로 둬요.
-            let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
+            let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: ", ", options: .regularExpression)
                 .replacingOccurrences(of: " 개 전", with: "개 전")
             let utterance = AVSpeechUtterance(string: spoken)
             utterance.voice = koreanVoice()
-            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.94
             utterance.pitchMultiplier = 1.0
             utterance.volume = 1.0
             activeUtterance = utterance
@@ -852,6 +925,7 @@ struct BusWeb: UIViewRepresentable {
 
         private func updateLocationTracking() {
             if !tripTracking {
+                heartbeat?.invalidate(); heartbeat = nil
                 if locationRunning { location.stopUpdatingLocation(); locationRunning = false }
                 location.allowsBackgroundLocationUpdates = false
                 location.showsBackgroundLocationIndicator = false
@@ -860,6 +934,11 @@ struct BusWeb: UIViewRepresentable {
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.environment["BUS_DEMO"] != nil { return }
             #endif
+            if heartbeat == nil {
+                heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                    self?.web?.evaluateJavaScript("window.__busHeartbeat && window.__busHeartbeat(false)")
+                }
+            }
             location.desiredAccuracy = gpsTracking ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
             location.distanceFilter = kCLDistanceFilterNone
             if location.authorizationStatus == .notDetermined {
