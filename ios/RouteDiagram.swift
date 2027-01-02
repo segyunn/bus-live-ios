@@ -178,13 +178,14 @@ struct LockActivityCard: View {
     var status, target: String
     var allowWave = true
     var rotation = 0
+    var slid = false
     var transfer = ""
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
-            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave, rotation: rotation)
-            StatusRow(status: status, target: target, diagram: diagram, rotation: rotation, transfer: transfer)
+            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave, rotation: rotation, slid: slid)
+            StatusRow(status: status, target: target, diagram: diagram, rotation: rotation, slid: slid, transfer: transfer)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -234,15 +235,16 @@ struct ExpandedIslandDetails: View {
     var tick = 0
     var allowWave = true
     var rotation = 0
+    var slid = false
     var transfer = ""
     var rail = false
 
     var body: some View {
         VStack(spacing: 0) {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
-                .padding(.horizontal, 14).padding(.bottom, 2)
-            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation).padding(.horizontal, 12)
-            StatusRow(status: status, target: target, diagram: diagram, compact: true, rotation: rotation, transfer: transfer).padding(.horizontal, 16)
+                .padding(.horizontal, 14).padding(.bottom, 1)
+            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation, slid: slid).padding(.horizontal, 12)
+            StatusRow(status: status, target: target, diagram: diagram, compact: true, rotation: rotation, slid: slid, transfer: transfer).padding(.horizontal, 16)
         }
     }
 }
@@ -257,6 +259,7 @@ struct RouteCard: View {
     var density: Density = .standard
     var allowWave = true
     var rotation = 0
+    var slid = false
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
@@ -378,15 +381,14 @@ struct RouteCard: View {
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         let layout = nameLayout(node, width: width)
         let strong = node.style == "bold" || node.style == "alert"
-        let atEnd = rotation % 2 == 1
         return VStack(spacing: 0) {
             ForEach(layout.lines.indices, id: \.self) { i in
                 Text(layout.lines[i]).font(.app(labelFontSize, strong ? .heavy : .medium))
                     .lineLimit(1).fixedSize(horizontal: true, vertical: true)
                     .scaleEffect(x: layout.scale, y: 1, anchor: .center)
                     // 가운데 정렬 기준이라 넘친 폭의 절반씩 움직이면 이름의 처음과 끝이 보여요.
-                    .offset(x: (atEnd ? -0.5 : 0.5) * layout.rolls[i])
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.9), value: atEnd)
+                    .offset(x: (slid ? -0.5 : 0.5) * layout.rolls[i])
+                    .animation(slid && !reduceMotion ? .easeInOut(duration: 1) : nil, value: slid)
                     .frame(width: width, height: labelHeight / 2)
             }
         }
@@ -583,13 +585,14 @@ struct RouteCard: View {
 }
 
 // 노선도 아래 한 줄: 지금 상태와 목표 정류장, 환승 안내를 3초마다 차례로 보여줘요.
-// 환승 안내가 길면 3초마다 왼쪽으로 흘려 끝까지 보여준 뒤 처음으로 돌아가요.
+// 환승 안내가 길면 3초 칸마다 1초~2초에 한 번 왼쪽으로 흘려 끝까지 보여준 뒤 처음으로 돌아가요.
 struct StatusRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var status, target: String
     var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
     var rotation = 0
+    var slid = false
     var transfer = ""
     private var fontSize: CGFloat { compact ? 10 : 10.5 }
 
@@ -674,13 +677,14 @@ struct StatusRow: View {
         let split = !target.isEmpty && oneLineWidth > width
         let statusPages = split ? 2 : 1
         let offsets = transferOffsets(width)
-        let page = max(0, rotation) % (statusPages + offsets.count)
+        let transferPages = offsets.isEmpty ? 0 : max(1, offsets.count - 1)
+        let page = max(0, rotation) % (statusPages + transferPages)
         let fade = AnyTransition.opacity.animation(.easeInOut(duration: 0.3))
         return ZStack {
             if page >= statusPages {
                 Text(transfer).fixedSize()
-                    .offset(x: -offsets[page - statusPages])
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.9), value: page)
+                    .offset(x: -offsets[min(page - statusPages + (slid ? 1 : 0), offsets.count - 1)])
+                    .animation(slid && !reduceMotion ? .easeInOut(duration: 1) : nil, value: slid)
                     .frame(width: width, alignment: offsets.count > 1 ? .leading : .center)
                     .transition(fade)
             } else if split {

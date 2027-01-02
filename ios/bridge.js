@@ -259,7 +259,11 @@
     const toward = state.stations.find(s => s.ord === exitStation.ord + 1)?.name || name;
     const from = state.stations.find(s => s.ord === exitStation.ord - 1)?.name || '';
     const line = fastLine(state.routeObj?.raw_no);
-    const side = fastData?.doorSide?.(state.routeObj?.raw_no, name, from, toward) || fastData?.doorSide?.(line, name, from, toward);
+    // 9호선은 일반·급행과 행선지에 따라 문 방향이 달라요. 모르면 표시하지 않아요.
+    const train = typeof metroSelectedTrain === 'function' ? metroSelectedTrain() : null;
+    const express = train?.veh_no ? !!train.express : matchesGuide && leg.service ? leg.service === 'express' : undefined;
+    const run = { express, terminal: train?.end || '' };
+    const side = fastData?.doorSide?.(state.routeObj?.raw_no, name, from, toward, run) || fastData?.doorSide?.(line, name, from, toward, run);
     const doorSide = side === '왼쪽' || side === '오른쪽' ? side : '';
     const nextLeg = matchesGuide && !(guide.via && guide.i + 1 === guide.viaAfter) ? guide.legs[guide.i + 1] : null;
     const railTransfer = nextLeg?.route?.city === 'METRO';
