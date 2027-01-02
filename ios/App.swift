@@ -655,7 +655,7 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 설정에서 고른 재생 조건에 맞을 때 「솔!」 효과음 뒤에 안내를 읽어요.
-        // 음성이 숫자를 바르게 읽게 개수는 「다섯」, 분은 「구 분」처럼 한글로 바꿔요.
+        // 음성이 숫자를 바르게 읽게 개수는 「다섯」, 분은 「구분」처럼 한글로 바꿔요.
         private func countWord(_ n: Int) -> String {
             guard (1..<100).contains(n) else { return "\(n)" }
             if n == 20 { return "스무" }
@@ -716,7 +716,7 @@ struct BusWeb: UIViewRepresentable {
             while let range = result.range(of: "(?<![0-9])[0-9]{1,2}분", options: .regularExpression),
                   let n = Int(result[range].dropLast()) {
                 let tens = n < 10 ? "" : (n < 20 ? "십" : digits[n / 10] + "십")
-                result.replaceSubrange(range, with: (n == 0 ? "영" : tens + digits[n % 10]) + " 분")
+                result.replaceSubrange(range, with: (n == 0 ? "영" : tens + digits[n % 10]) + "분")
             }
             return result
         }
@@ -733,7 +733,9 @@ struct BusWeb: UIViewRepresentable {
                 return part
             }.joined(separator: ".")
             let numbered = pronounceMinutes(pronounceBusNumbers(speechText))
+            // 「여섯개 전」처럼 붙여 읽어야 자연스러워요. 화면·알림 글자는 그대로 둬요.
             let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: " 개 전", with: "개 전")
             let utterance = AVSpeechUtterance(string: spoken)
             utterance.voice = koreanVoice()
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -908,8 +910,8 @@ struct BusWeb: UIViewRepresentable {
                     state.compactPhase = Int(slot % 12)
                     state.rotation = Int(slot)
                     state.slid = false
-                    state.nameStep = Int(slot) * 3
-                    // 긴 환승 안내나 역 이름이 있을 때만 1초 뒤 한 번 더 갱신해요.
+                    state.nameStep = Int(slot) * 2
+                    // 긴 환승 안내나 역 이름이 있을 때만 중간에 더 갱신해요.
                     // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
                     let long = state.transfer?.isEmpty == false || state.diagram.nodes.contains { $0.name.count >= 8 }
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
@@ -920,37 +922,29 @@ struct BusWeb: UIViewRepresentable {
                     self.lastContent = state
                     self.publishIsland(.init(state: state, staleDate: state.stale == true ? Date() : expires), to: activity)
                     guard long else { continue }
-                    let slideAt = epoch + slot * interval + 1_000_000_000
-                    let current = DispatchTime.now().uptimeNanoseconds
-                    if slideAt > current {
-                        do { try await Task.sleep(nanoseconds: slideAt - current) }
-                        catch { return }
+                    // 1초에는 긴 환승 안내를 흘리고, 1.5초에는 두 줄에 안 들어가는 이름을 한 줄 넘겨요.
+                    var steps: [(after: UInt64, slide: Bool)] = []
+                    if state.transfer?.isEmpty == false { steps.append((1_000_000_000, true)) }
+                    if state.diagram.nodes.contains(where: { $0.name.count >= 8 }) { steps.append((1_500_000_000, false)) }
+                    for (order, step) in steps.enumerated() {
+                        let stepAt = epoch + slot * interval + step.after
+                        let current = DispatchTime.now().uptimeNanoseconds
+                        if stepAt > current {
+                            do { try await Task.sleep(nanoseconds: stepAt - current) }
+                            catch { return }
+                        }
+                        guard !Task.isCancelled, self.activity?.id == activity.id,
+                              var moved = self.lastContent, moved.rotation == Int(slot) else { break }
+                        if step.slide { moved.slid = true }
+                        else { moved.nameStep = Int(slot) * 2 + 1 }
+                        let until = (moved.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
+                        if order == 0, moved.stale != true, until > Date(), moved.diagram.waveEnabled == true {
+                            self.tick += 1
+                            moved.tick = self.tick
+                        }
+                        self.lastContent = moved
+                        self.publishIsland(.init(state: moved, staleDate: moved.stale == true ? Date() : until), to: activity)
                     }
-                    guard !Task.isCancelled, self.activity?.id == activity.id,
-                          var moved = self.lastContent, moved.rotation == Int(slot) else { continue }
-                    moved.slid = true
-                    moved.nameStep = Int(slot) * 3 + 1
-                    let until = (moved.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
-                    if moved.stale != true, until > Date(), moved.diagram.waveEnabled == true {
-                        self.tick += 1
-                        moved.tick = self.tick
-                    }
-                    self.lastContent = moved
-                    self.publishIsland(.init(state: moved, staleDate: moved.stale == true ? Date() : until), to: activity)
-                    // 두 줄에 안 들어가는 이름이 있으면 2초에도 갱신해 1초마다 한 줄씩 넘겨요.
-                    guard moved.diagram.nodes.contains(where: { $0.name.count >= 10 }) else { continue }
-                    let thirdAt = epoch + slot * interval + 2_000_000_000
-                    let later = DispatchTime.now().uptimeNanoseconds
-                    if thirdAt > later {
-                        do { try await Task.sleep(nanoseconds: thirdAt - later) }
-                        catch { return }
-                    }
-                    guard !Task.isCancelled, self.activity?.id == activity.id,
-                          var last = self.lastContent, last.rotation == Int(slot) else { continue }
-                    last.nameStep = Int(slot) * 3 + 2
-                    let end = (last.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
-                    self.lastContent = last
-                    self.publishIsland(.init(state: last, staleDate: last.stale == true ? Date() : end), to: activity)
                 }
             }
         }

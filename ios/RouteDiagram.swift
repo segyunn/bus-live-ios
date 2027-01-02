@@ -350,7 +350,7 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 한 번에 최대 두 줄. 넘치면 글자를 누르지 않고 1초마다 한 줄씩 위로 넘겨요.
+    // 한 번에 최대 두 줄. 넘치면 글자를 누르지 않고 1.5초마다 한 줄씩 위로 넘겨요.
     // 동작 줄이기를 켠 경우에만 좁혀서 한 화면에 담아요.
     private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, roll: Bool, note: String?) {
         let strong = node.style == "bold" || node.style == "alert"
