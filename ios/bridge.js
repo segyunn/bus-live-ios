@@ -300,20 +300,26 @@
     }
     const changed = !started && lastGuidanceKey !== guidanceKey && guidanceParts(details).length > 0;
     if (started || changed) {
+      // start* 는 음성용, startPlace·startSummary 는 알림 배너용이에요.
       send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, sound: soundOn(), ...details,
-        ...(started && count ? { startLeft: count.left, startEta: count.etaSeconds, countName: count.name } : {}) });
+        startPlace: alertPlace(stationNames(targetName, rail).displayTarget, rail),
+        ...(started && count ? { startLeft: count.left, startEta: count.etaSeconds, countName: count.name,
+          startSummary: count.left > 3 ? remainingLabel(count.left, count.etaSeconds) : '' } : {}) });
     }
     lastAlarmKey = alarmKey;
     lastGuidanceKey = guidanceKey;
   }
 
+  const alertPlace = (name, rail) => rail && name && !name.endsWith('역') ? name + '역' : name;
+  const remainingLabel = (left, etaSeconds) => (Number.isFinite(etaSeconds) && etaSeconds > 0
+    ? `${Math.max(1, Math.floor(etaSeconds / 60))}분, ` : '') + `${left}개 전`;
+
   // 알림 배너는 TTS 문장 대신 필요한 항목만 짧게 표시해요.
   function notificationSummary({ target, number, rail, boarding, left, moving, etaSeconds, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
     const route = rail ? number : number + '번';
     const mode = boarding ? '승차알림' : '하차알림';
-    const minutes = Number.isFinite(etaSeconds) && etaSeconds > 0 ? `${Math.max(1, Math.floor(etaSeconds / 60))}분, ` : '';
-    const heading = left === 0 ? '도착' : left === 1 && Number.isFinite(etaSeconds) && etaSeconds >= 0 && etaSeconds <= 120 ? '곧 도착' : `${minutes}${left}개 전`;
-    const title = `${target || route} ${heading}`;
+    const heading = left === 0 ? '도착' : left === 1 && Number.isFinite(etaSeconds) && etaSeconds >= 0 && etaSeconds <= 120 ? '곧 도착' : remainingLabel(left, etaSeconds);
+    const title = `${alertPlace(target, rail) || route} ${heading}`;
     const parts = [];
     if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
     const guidance = guidanceParts({doorSide, fastExit, fastTransfer});

@@ -204,18 +204,21 @@ struct BusWeb: UIViewRepresentable {
                                          number: "", moving: false, etaSeconds: (data["startEta"] as? NSNumber)?.intValue)
                 }
                 let text = [prefix, info, remaining].filter { !$0.isEmpty }.joined(separator: " ")
+                // 배너에는 음성 문장 대신 짧은 항목만 보여요.
+                let place = data["startPlace"] as? String ?? targetName
+                let summary = [guidanceNotification(data), data["startSummary"] as? String ?? ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
                 if !text.isEmpty {
                     if data["sound"] as? Bool ?? true { playAlert(text) }
                     if !boarding {
                         if started {
-                            let title = targetName.isEmpty ? "하차 알림 시작" : "\(targetName) 하차 알림 시작"
-                            let body = [guidanceNotification(data), remaining].filter { !$0.isEmpty }.joined(separator: "\n")
-                            send(title, body, id: "bus-alight-start")
+                            let title = place.isEmpty ? "하차 알림 시작" : "\(place) 하차 알림 시작"
+                            send(title, summary, id: "bus-alight-start")
                         } else {
-                            send("하차 안내", text, id: "bus-alight-guidance")
+                            send("\(place) 하차 안내", summary, id: "bus-alight-guidance")
                         }
                     } else if !remaining.isEmpty {
-                        send("\(targetName) 승차 알림 시작", remaining, id: "bus-board-start")
+                        send("\(place) 승차 알림 시작", summary, id: "bus-board-start")
                     }
                 }
                 return
@@ -591,8 +594,7 @@ struct BusWeb: UIViewRepresentable {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
-            let words = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"]
-            let count = (1...words.count).contains(left) ? words[left - 1] : "\(left)"
+            let count = countWord(left)
             let minutes = etaSeconds.map { $0 > 0 ? "\(max(1, $0 / 60))분, " : "" } ?? ""
             if left == 1, moving {
                 if rail {
@@ -649,6 +651,15 @@ struct BusWeb: UIViewRepresentable {
         }
 
         // 설정에서 고른 재생 조건에 맞을 때 「솔!」 효과음 뒤에 안내를 읽어요.
+        // 음성이 숫자를 바르게 읽게 개수는 「다섯」, 분은 「구 분」처럼 한글로 바꿔요.
+        private func countWord(_ n: Int) -> String {
+            guard (1..<100).contains(n) else { return "\(n)" }
+            if n == 20 { return "스무" }
+            let tens = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"]
+            let ones = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"]
+            return tens[n / 10] + ones[n % 10]
+        }
+
         private func playAlert(_ text: String) {
             guard audioAllowed else { return }
             if player != nil || pendingSpeech != nil || activeUtterance != nil {
@@ -695,6 +706,17 @@ struct BusWeb: UIViewRepresentable {
             return result
         }
 
+        private func pronounceMinutes(_ text: String) -> String {
+            let digits = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+            var result = text
+            while let range = result.range(of: "(?<![0-9])[0-9]{1,2}분", options: .regularExpression),
+                  let n = Int(result[range].dropLast()) {
+                let tens = n < 10 ? "" : (n < 20 ? "십" : digits[n / 10] + "십")
+                result.replaceSubrange(range, with: (n == 0 ? "영" : tens + digits[n % 10]) + " 분")
+            }
+            return result
+        }
+
         private func speak() {
             guard let text = pendingSpeech, audioAllowed else { stopSound(); return }
             pendingSpeech = nil
@@ -706,7 +728,7 @@ struct BusWeb: UIViewRepresentable {
                 }
                 return part
             }.joined(separator: ".")
-            let numbered = pronounceBusNumbers(speechText)
+            let numbered = pronounceMinutes(pronounceBusNumbers(speechText))
             let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
             let utterance = AVSpeechUtterance(string: spoken)
             utterance.voice = koreanVoice()
