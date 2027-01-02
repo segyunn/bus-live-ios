@@ -288,9 +288,6 @@ struct RouteCard: View {
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(line)
                     Rectangle().fill(passedLine).frame(width: geometry.size.width * diagram.passed)
-                    if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
-                        wave(slot: slot, width: geometry.size.width)
-                    }
                     // 중간 종착역 뒤는 지나온 구간과 같은 색. 원과 생략 구간은 기존 마스크를 사용해요.
                     if let terminal = diagram.terminalGrayStart {
                         let start = geometry.size.width * CGFloat(min(1, max(0, terminal)))
@@ -313,26 +310,10 @@ struct RouteCard: View {
                         .frame(width: max(0, slot - 7), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
-                // 역 원의 테두리에도 선과 같은 빛을 입혀요. 지나온 역은 제외해요.
+                // 선과 역 테두리의 빛을 같은 하나의 그라데이션으로 그려 위상이 어긋나지 않아요.
                 if allowWave && !reduceMotion && !luminanceReduced && diagram.waveEnabled != false {
                     wave(slot: slot, width: geometry.size.width)
-                        .mask {
-                            ZStack {
-                                ForEach(diagram.nodes.indices, id: \.self) { i in
-                                    let node = diagram.nodes[i]
-                                    let x = slot * (CGFloat(i) + 0.5)
-                                    let end = geometry.size.width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))) + 8
-                                    let start = geometry.size.width * CGFloat(diagram.passed)
-                                    if !node.passed && node.style != "skipped-stop" && node.chevron.isEmpty && x > start && x < end {
-                                        if node.dot == "end" {
-                                            Circle().strokeBorder(.white, lineWidth: 3.5).frame(width: 16, height: 16).position(x: x, y: dotY)
-                                        } else if node.dot == "stop" {
-                                            Circle().strokeBorder(.white, lineWidth: 2.8).frame(width: 13, height: 13).position(x: x, y: dotY)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        .mask(waveMask(slot: slot, width: geometry.size.width))
                         .allowsHitTesting(false)
                 }
                 if let index = diagram.nodes.firstIndex(where: { !$0.chevron.isEmpty }) {
@@ -463,6 +444,35 @@ struct RouteCard: View {
             start = to
         }
         return path
+    }
+
+    private func waveMask(slot: CGFloat, width: CGFloat) -> some View {
+        Canvas { context, _ in
+            context.fill(track(slot: slot, width: width), with: .color(.white))
+            // 원·알림 배지 안쪽은 선의 빛으로 덮지 않아요.
+            var cut = context
+            cut.blendMode = .destinationOut
+            for (i, node) in diagram.nodes.enumerated() where !node.dot.isEmpty || node.alightMarker {
+                let x = slot * (CGFloat(i) + 0.5)
+                let diameter: CGFloat = node.alightMarker || node.dot == "turn" ? 34
+                    : ["target", "alert", "arrive"].contains(node.dot) ? 19
+                    : node.dot == "end" ? 16 : 13
+                cut.fill(Path(CGRect(x: x - diameter / 2, y: dotY - 12, width: diameter, height: 24)), with: .color(.white))
+            }
+            let end = width * CGFloat(min(1, max(0, diagram.terminalGrayStart ?? 1))) + 8
+            let start = width * CGFloat(diagram.passed)
+            for (i, node) in diagram.nodes.enumerated() {
+                let x = slot * (CGFloat(i) + 0.5)
+                guard !node.passed, node.style != "skipped-stop", node.chevron.isEmpty,
+                      !node.alightMarker, x > start, x < end else { continue }
+                let diameter: CGFloat = node.dot == "end" ? 16 : node.dot == "stop" ? 13 : 0
+                guard diameter > 0 else { continue }
+                let stroke: CGFloat = node.dot == "end" ? 3.5 : 2.8
+                let radius = (diameter - stroke) / 2
+                context.stroke(Path(ellipseIn: CGRect(x: x - radius, y: dotY - radius, width: radius * 2, height: radius * 2)),
+                               with: .color(.white), lineWidth: stroke)
+            }
+        }
     }
 
     // Live Activity는 데이터 변경 시에만 최대 2초 애니메이션을 허용합니다.
