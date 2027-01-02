@@ -123,6 +123,24 @@ struct StopCount: View {
     }
 }
 
+// 급행은 종착역 뒤에 동일한 빨간 배지로 표시해요.
+struct ExpressDestinationLabel: View {
+    var text: String
+    var size: CGFloat
+    var color: Color = .white
+    var weight: Font.Weight = .semibold
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(String(text.dropLast(3))).font(.app(size, weight)).foregroundColor(color)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Text("급행").font(.app(size * 0.72, .heavy)).foregroundColor(.white)
+                .padding(.horizontal, 3).padding(.vertical, 1)
+                .background(Color(hex: "#E03131"), in: RoundedRectangle(cornerRadius: 3))
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
 // 번호 아래 줄: 왼쪽 기점–종점, 오른쪽 도착 시간. 겹치면 기점과 종점을 각각 줄여요.
 struct RouteInfoRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,6 +176,8 @@ struct RouteInfoRow: View {
                 Text(" - ").fixedSize()
                 Text(parts[1]).lineLimit(1)
             }
+        } else if endpoints.hasSuffix(" 급행") {
+            ExpressDestinationLabel(text: endpoints, size: endpointsSize, color: .white.opacity(0.85))
         } else {
             Text(endpoints).lineLimit(1)
         }
@@ -541,9 +561,15 @@ struct RouteCard: View {
                 path.addLine(to: CGPoint(x: x + 3, y: bubbleHeight - 0.5))
                 path.addLine(to: CGPoint(x: x, y: bubbleHeight + 2))
             }.fill(.white)
-            (Text(diagram.bubble).foregroundColor(Color(hex: "#0F172A"))
-                + Text(diagram.crowd.isEmpty ? "" : " " + diagram.crowd)
-                    .foregroundColor(diagram.crowdColor.isEmpty ? Color(hex: "#0F172A") : Color(hex: diagram.crowdColor, shade: 0.6)))
+            Group {
+                if diagram.bubble.hasSuffix(" 급행") {
+                    ExpressDestinationLabel(text: diagram.bubble, size: 8, color: Color(hex: "#0F172A"), weight: .heavy)
+                } else {
+                    (Text(diagram.bubble).foregroundColor(Color(hex: "#0F172A"))
+                        + Text(diagram.crowd.isEmpty ? "" : " " + diagram.crowd)
+                            .foregroundColor(diagram.crowdColor.isEmpty ? Color(hex: "#0F172A") : Color(hex: diagram.crowdColor, shade: 0.6)))
+                }
+            }
                 .font(.app(8, .heavy))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .padding(.horizontal, 4).frame(height: bubbleHeight)
