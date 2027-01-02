@@ -51,25 +51,25 @@ jobs:
       - working-directory: ios
         run: |
           xcodegen generate
-          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-          app=build/Build/Products/Release-iphoneos/BusLive.app
-          test -d "$app/PlugIns/BusWidget.appex"
-          test -x "$app/PlugIns/BusWidget.appex/BusWidget"
+          xcodebuild -project LivBus.xcodeproj -scheme LivBus -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          app=build/Build/Products/Release-iphoneos/LivBus.app
+          test -d "$app/PlugIns/LivBusStatusWidget.appex"
+          test -x "$app/PlugIns/LivBusStatusWidget.appex/LivBusStatusWidget"
           read_version() { awk -F "'" -v key="$1:" '$1 ~ "^ *" key " *$" { print $2; exit }' project.yml; }
           build_number=$(read_version CURRENT_PROJECT_VERSION)
           version=$(read_version MARKETING_VERSION)
           test -n "$build_number" && test -n "$version"
-          for plist in "$app/Info.plist" "$app/PlugIns/BusWidget.appex/Info.plist"; do
+          for plist in "$app/Info.plist" "$app/PlugIns/LivBusStatusWidget.appex/Info.plist"; do
              /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist" | grep -Fxq "$build_number"
              /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" | grep -Fxq "$version"
           done
-          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$app/PlugIns/BusWidget.appex/Info.plist" | grep -qx com.apple.widgetkit-extension
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$app/PlugIns/LivBusStatusWidget.appex/Info.plist" | grep -qx com.apple.widgetkit-extension
           /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist" | grep -qx true
           test -f "$app/bridge.js"
           test -f "$app/Pretendard-SemiBold.otf"
-          test -f "$app/PlugIns/BusWidget.appex/Pretendard-SemiBold.otf"
-          test -f "$app/PlugIns/BusWidget.appex/Pretendard-Black.otf"
-          test -f "$app/PlugIns/BusWidget.appex/Pretendard-Regular.otf"
+          test -f "$app/PlugIns/LivBusStatusWidget.appex/Pretendard-SemiBold.otf"
+          test -f "$app/PlugIns/LivBusStatusWidget.appex/Pretendard-Black.otf"
+          test -f "$app/PlugIns/LivBusStatusWidget.appex/Pretendard-Regular.otf"
           test -f "$app/Assets.car"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist" | grep -qx AppIcon
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist" | grep -q location
@@ -92,7 +92,7 @@ jobs:
           device=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone 17 ' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          xcodebuild -project BusLive.xcodeproj -scheme BusLive -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath sim build
+          xcodebuild -project LivBus.xcodeproj -scheme LivBus -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath sim build
           xcrun simctl install "$device" sim/Build/Products/Release-iphonesimulator/BusLive.app
           xcrun simctl privacy "$device" grant location kr.buspreview.live
           xcrun simctl location "$device" set 35.8483197,127.1578906
