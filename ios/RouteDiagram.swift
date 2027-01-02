@@ -271,11 +271,11 @@ struct RouteCard: View {
     var slid = false
     var nameStep = 0
     private var dotY: CGFloat { density == .island ? 16 : 23 }
-    private var labelTop: CGFloat { density == .island ? 26.5 : 34.5 }
+    private var labelTop: CGFloat { density == .island ? 26.5 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
-    private var labelFontSize: CGFloat { density == .island ? 10.5 : 11 }
+    private var labelFontSize: CGFloat { density == .island ? 10.5 : 9.5 }
     // 글씨는 키우되 노선도 전체 높이는 종전과 같게 유지해요.
-    private var labelHeight: CGFloat { (density == .island ? 9 : 9.5) * 2.48 + 1.5 }
+    private var labelHeight: CGFloat { (density == .island ? 9 * 2.48 + 1.5 : 9.5 * 2.48) }
 
     var body: some View {
         GeometryReader { geometry in
