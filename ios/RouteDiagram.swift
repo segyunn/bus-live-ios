@@ -380,10 +380,28 @@ struct RouteCard: View {
         return (wrapped, rollScale, wrapped.count > shown, note)
     }
 
+    private func subtitleLines(_ label: String, width: CGFloat, size: CGFloat) -> [String] {
+        func measure(_ text: String) -> CGFloat { textWidth(text, size: size, face: "SemiBold") }
+        guard measure(label) > width, label.count > 3 else { return [label] }
+        let chars = Array(label)
+        let suffixes = ["저축은행", "구민회관앞", "공제보험", "건강검진센터", "대학교", "병원", "구청"]
+        var best = CGFloat.infinity
+        var lines = [label]
+        for i in 2..<(chars.count - 1) {
+            let a = String(chars[..<i]), b = String(chars[i...])
+            let score = max(measure(a), measure(b)) - (suffixes.contains(where: { b.hasPrefix($0) }) ? width * 0.28 : 0)
+            if score < best { best = score; lines = [a,b] }
+        }
+        return lines
+    }
+
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         let layout = nameLayout(node, width: width)
         let strong = node.style == "bold" || node.style == "alert"
-        let lineHeight = labelHeight / 2
+        let subtitle = layout.note.map { $0 != "(통과)" && $0 != "(미정차)" } ?? false
+        let noteLines = layout.note.map { subtitle ? subtitleLines($0, width: width, size: labelFontSize * 0.76) : [$0] } ?? []
+        let twoLineSubtitle = noteLines.count == 2
+        let lineHeight = twoLineSubtitle ? labelHeight * 0.42 : labelHeight / 2
         func text(_ line: String) -> some View {
             Text(line).font(.app(labelFontSize, strong ? .heavy : .medium))
                 .lineLimit(1).fixedSize(horizontal: true, vertical: true)
@@ -413,12 +431,15 @@ struct RouteCard: View {
             .clipped()
             if let note = layout.note {
                 let sub = note != "(통과)" && note != "(미정차)"
-                let size = sub ? labelFontSize * 0.76 : labelFontSize * 0.92
-                Text(note).font(.app(size, .semibold))
-                    .foregroundColor(sub ? faint : nil)
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                    .scaleEffect(x: min(1, width / max(1, textWidth(note, size: size, face: "SemiBold"))), y: 1)
-                    .frame(width: width, height: lineHeight)
+                let size = sub ? labelFontSize * (twoLineSubtitle ? 0.66 : 0.76) : labelFontSize * 0.92
+                let h = twoLineSubtitle ? (labelHeight - lineHeight) / 2 : lineHeight
+                ForEach(noteLines.indices, id: \.self) { i in
+                    Text(noteLines[i]).font(.app(size, .semibold))
+                        .foregroundColor(sub ? faint : nil)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                        .scaleEffect(x: min(1, width / max(1, textWidth(noteLines[i], size: size, face: "SemiBold"))), y: 1)
+                        .frame(width: width, height: h)
+                }
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: nameStep)
@@ -485,7 +506,7 @@ struct RouteCard: View {
         let start = min(endOfTrack, max(marker + 8, width * CGFloat(diagram.waveStart ?? diagram.passed)))
         let end = min(endOfTrack, max(start, width * CGFloat(diagram.waveEnd ?? 1)))
         let length = end - start
-        let beam = min(240, width * 0.4)
+        let beam = min(96, max(30, length * 0.46))
         if length > 0, beam > 0 {
             // 갱신 ID가 바뀔 때 왼쪽에서 오른쪽으로 빛을 보냅니다.
             // iOS가 애니메이션을 건너뛰어도 전방 구간 안에 은은한 빛이 남도록 해요.
@@ -493,15 +514,15 @@ struct RouteCard: View {
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
                     .init(color: .white.opacity(0.18), location: 0.35),
-                    .init(color: .white.opacity(0.78), location: 0.5),
+                    .init(color: .white.opacity(0.58), location: 0.5),
                     .init(color: .white.opacity(0.18), location: 0.65),
                     .init(color: .clear, location: 1)
                 ], startPoint: .leading, endPoint: .trailing)
                 .frame(width: beam, height: 24)
-                .offset(x: length * 0.28)
+                .offset(x: (length + beam) / 2)
                 .id(tick)
-                .transition(.asymmetric(insertion: .offset(x: -(length * 0.78 + beam / 2), y: 0),
-                                        removal: .opacity))
+                .transition(.asymmetric(insertion: .offset(x: -(length + beam), y: 0),
+                                        removal: .identity))
             }
             .frame(width: length, height: 24)
             .clipped()
