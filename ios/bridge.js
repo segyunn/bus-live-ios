@@ -374,6 +374,12 @@
     return { etaSeconds, etaEstimated };
   }
 
+  let lastSnapshot = "", lastSnapshotAt = 0;
+  function sendSnapshot(value) {
+    const signature = JSON.stringify(value);
+    if (signature === lastSnapshot && Date.now() - lastSnapshotAt < 5000) return;
+    lastSnapshot = signature; lastSnapshotAt = Date.now(); send(value);
+  }
   function snapshot() {
     if (typeof state === 'undefined') return;
     if (state.timer) { showAppBadge(); paintLiveButton(); }
@@ -393,7 +399,7 @@
       send({ stop: true });
     }
     wasTracking = tracking;
-    if (!tracking) { lastAlarmKey = lastGuidanceKey = startWait.key = ''; return; }
+    if (!tracking) { lastAlarmKey = lastGuidanceKey = startWait.key = ''; lastSnapshot = ''; return; }
     if (!state.routeObj || state.targetOrd == null) return;
     const rail = isRail(), boarding = state.alarmMode === 'BOARD';
     const targetStation = state.stations.find(s => s.ord === state.targetOrd);
@@ -452,7 +458,7 @@
     }
     // 지하철은 열차 정보를 15~30초마다 받아서 웹과 같이 60초까지는 최신으로 봐요.
     const journey = typeof guide !== 'undefined' && guide?.shown && !guide.plain ? (guide.nativeJourneyId ||= `${Date.now()}-${Math.random().toString(36).slice(2)}`) : null;
-    send({ journey, status, live: !islandCommandPending && !islandOff(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
+    sendSnapshot({ journey, status, live: !islandCommandPending && !islandOff(), number, endpoints, left: Math.max(0, found.diff), rail, eta: eta === '해당 버스의 도착 시간 정보가 아직 없습니다' ? '시간 정보 없음' : eta.replace(' · 급행', ' 급행'),
       key: tripKey(),
       sound: soundOn(),
       alertSteps: [...state.alertSteps],
@@ -516,39 +522,33 @@
   setTimeout(() => { if (typeof state !== 'undefined' && !state.timer) send({ stop: true }); }, 10000);
   // 도착 직후 웹이 화면을 바꿔도 놓치지 않게, 노선도가 그려지면 바로 읽어요.
   const subway = document.getElementById('live-subway');
-  if (subway) new MutationObserver(snapshot).observe(subway, { childList: true, subtree: true });
+  let snapshotQueued = false;
+  if (subway) new MutationObserver(() => { if (snapshotQueued) return; snapshotQueued = true; queueMicrotask(() => { snapshotQueued = false; snapshot(); }); }).observe(subway, { childList: true, subtree: true });
   document.addEventListener('bus-alert-settings', snapshot);
   document.addEventListener('bus-alarm-arrival', snapshot);
   document.addEventListener('bus-alarm-stop', snapshot);
   document.addEventListener('bus-gps-start', snapshot);
 
-  // 화면이 꺼져 있거나 다른 앱을 쓸 때는 아이폰이 위치를 줄 때마다 이 함수를 불러요.
-  let refreshedAt = 0, refreshing = false;
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && typeof state !== 'undefined' && state.timer && typeof refreshLive === 'function' && !refreshing) {
-      refreshing = true; refreshedAt = Date.now();
-      Promise.resolve(refreshLive()).finally(() => { refreshing = false; snapshot(); });
-    }
-  });
+  // 위치 콜백과 타이머는 동일한 갱신 작업을 공유해요.
+  window.__livBusDiagnosticsRequest = () => send({ diagnostics: true });
+  let refreshedAt = 0, refreshTask = null;
+  window.__busHeartbeat = (force = false) => {
+    if (typeof state === 'undefined' || !state.timer || typeof refreshLive !== 'function') return snapshot();
+    if (refreshTask || (!force && Date.now() - refreshedAt < 5000)) return snapshot();
+    refreshedAt = Date.now();
+    const task = Promise.resolve().then(() => refreshLive());
+    refreshTask = task;
+    task.catch(() => {}).finally(() => { if (refreshTask === task) refreshTask = null; snapshot(); });
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) window.__busHeartbeat(true); });
   window.__busTick = (lat, lon, timestamp, accuracy) => {
     if (typeof state === 'undefined' || !state.timer) return snapshot();
-    if (state.trackMode === 'GPS' && (accuracy > 150 || timestamp < state.userFixAt || Date.now() - timestamp > 25000)) return;
-    // 부정확한 위치는 화면이 꺼졌을 때 깨우는 데만 쓰고 기록하지 않아요.
-    if (accuracy <= 150) {
+    if (accuracy <= 150 && timestamp >= (state.userFixAt || 0) && Date.now() - timestamp <= 25000) {
       if (typeof recordUserPosition === 'function') recordUserPosition({ coords: { latitude: lat, longitude: lon, accuracy }, timestamp });
       else { state.userLat = lat; state.userLon = lon; }
     }
-    if (state.trackMode === 'GPS' && typeof refreshLive === 'function') {
-      void refreshLive({ cachedOnly: true }).finally(snapshot);
-      return;
-    }
-    // 앞선 조회가 백그라운드에서 멈춰 있으면 20초 뒤에는 다시 시도해요.
-    if ((!refreshing || Date.now() - refreshedAt >= 20000) && Date.now() - refreshedAt >= 5000 && typeof refreshLive === 'function') {
-      refreshing = true;
-      refreshedAt = Date.now();
-      refreshLive().finally(() => { refreshing = false; snapshot(); });
-    } else {
-      snapshot();
-    }
+    if (state.trackMode === 'GPS' && accuracy <= 150 && typeof refreshLive === 'function') {
+      void refreshLive({ cachedOnly: true }).catch(() => {}).finally(snapshot);
+    } else window.__busHeartbeat();
   };
 })();
