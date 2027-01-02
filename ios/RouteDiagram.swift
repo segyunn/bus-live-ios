@@ -134,8 +134,9 @@ struct ExpressDestinationLabel: View {
             Text(String(text.dropLast(3))).font(.app(size, weight)).foregroundColor(color)
                 .lineLimit(1).minimumScaleFactor(0.6)
             Text("급행").font(.app(size * 0.72, .heavy)).foregroundColor(.white)
-                .padding(.horizontal, 3).padding(.vertical, 1)
-                .background(Color(hex: "#E03131"), in: RoundedRectangle(cornerRadius: 3))
+                .padding(.horizontal, size * 0.24)
+                .frame(height: size * 0.94)
+                .background(Color(hex: "#E03131"), in: RoundedRectangle(cornerRadius: min(3, size * 0.18)))
                 .fixedSize()
         }
         .accessibilityElement(children: .combine)
