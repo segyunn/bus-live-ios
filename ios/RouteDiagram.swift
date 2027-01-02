@@ -368,7 +368,7 @@ struct RouteCard: View {
             break
         }
         if note == nil, let sub = node.subName, !sub.isEmpty { note = sub }
-        let shown = note == nil ? 2 : 1
+        let shown = note == "(통과)" || note == "(미정차)" ? 1 : 2
         let overrides: [String: [String]] = [
             "성신여대입구": ["성신여대", "입구"],
             "동대문역사문화공원": ["동대문역사", "문화공원"],
@@ -415,51 +415,59 @@ struct RouteCard: View {
         return lines
     }
 
+    private struct LabelRow {
+        let text: String
+        let size: CGFloat
+        let scale: CGFloat
+        let subtitle: Bool
+        let strong: Bool
+    }
+
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         let layout = nameLayout(node, width: width)
         let strong = node.style == "bold" || node.style == "alert"
         let subtitle = layout.note.map { $0 != "(통과)" && $0 != "(미정차)" } ?? false
-        let noteLines = layout.note.map { subtitle ? subtitleLines($0, width: width, size: labelFontSize * 0.76) : [$0] } ?? []
-        let twoLineSubtitle = noteLines.count == 2
-        let lineHeight = twoLineSubtitle ? labelHeight * 0.42 : labelHeight / 2
-        func text(_ line: String) -> some View {
-            Text(line).font(.app(labelFontSize, strong ? .heavy : .medium))
+        let lineHeight = labelHeight / 2
+        let mainRows = layout.lines.map { LabelRow(text: $0, size: labelFontSize, scale: layout.scale, subtitle: false, strong: strong) }
+        let noteSize = labelFontSize * (subtitle ? 0.76 : 0.92)
+        let notes = layout.note.map { subtitle ? subtitleLines($0, width: width, size: noteSize) : [$0] } ?? []
+        let noteRows = notes.map { LabelRow(text: $0, size: noteSize,
+            scale: min(1, width / max(1, textWidth($0, size: noteSize, face: "SemiBold"))),
+            subtitle: subtitle, strong: true) }
+        let fixed = subtitle && mainRows.count == 1
+        let skip = layout.note != nil && !subtitle
+        let pinned = fixed ? Array(mainRows.prefix(1)) : []
+        let rolling = fixed ? noteRows : skip ? mainRows : mainRows + noteRows
+        let shown = fixed || skip ? 1 : 2
+        let count = rolling.count
+        let roll = !reduceMotion && count > shown
+        // Each actual line and one blank are a single step; the fixed main name never moves.
+        let period = max(1, count + 1)
+        let first = roll ? max(0, nameStep) : 0
+        let rows = Array(first..<(first + (roll ? shown : min(shown, count))))
+        let blank = LabelRow(text: " ", size: labelFontSize, scale: 1, subtitle: false, strong: false)
+        func rowView(_ row: LabelRow) -> some View {
+            Text(row.text).font(.app(row.size, row.subtitle ? .semibold : row.strong ? .heavy : .medium))
+                .foregroundColor(row.subtitle ? faint : nil)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                .scaleEffect(x: layout.scale, y: 1, anchor: .center)
+                .scaleEffect(x: row.scale, y: 1)
                 .frame(width: width, height: lineHeight)
         }
-        // 통과·미정차 표시가 있으면 이름은 한 줄씩, 표시는 둘째 줄에 고정해요.
-        let shown = layout.note == nil ? 2 : 1
-        let count = layout.lines.count
-        // 마지막 줄 뒤에는 빈 줄을 보여주고, 다음에는 처음 두 줄로 바로 올라가요.
-        let period = count + shown - 1
-        let step = max(0, nameStep)
-        let first = layout.roll ? step / count * period + step % count : 0
-        let rows = layout.roll ? Array(first..<(first + shown)) : Array(0..<count)
         return VStack(spacing: 0) {
+            ForEach(pinned.indices, id: \.self) { index in rowView(pinned[index]) }
             ZStack(alignment: .top) {
-                // 줄마다 번호를 두어 남는 줄은 위로 밀리고, 나가고 들어오는 줄은 흐려져요.
                 ForEach(rows, id: \.self) { row in
-                    let index = layout.roll ? row % period : row
-                    text(index < count ? layout.lines[index] : " ")
+                    let index = roll ? row % period : row
+                    rowView(index < count ? rolling[index] : blank)
                         .offset(y: CGFloat(row - first) * lineHeight)
                         .transition(.asymmetric(insertion: .offset(y: lineHeight).combined(with: .opacity),
                                                 removal: .offset(y: -lineHeight).combined(with: .opacity)))
                 }
             }
-            .frame(width: width, height: CGFloat(layout.roll ? shown : count) * lineHeight, alignment: .top)
+            .frame(width: width, height: CGFloat(shown) * lineHeight, alignment: .top)
             .clipped()
-            if let note = layout.note {
-                let sub = note != "(통과)" && note != "(미정차)"
-                let size = sub ? labelFontSize * (twoLineSubtitle ? 0.66 : 0.76) : labelFontSize * 0.92
-                let h = twoLineSubtitle ? (labelHeight - lineHeight) / 2 : lineHeight
-                ForEach(noteLines.indices, id: \.self) { i in
-                    Text(noteLines[i]).font(.app(size, .semibold))
-                        .foregroundColor(sub ? faint : nil)
-                        .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                        .scaleEffect(x: min(1, width / max(1, textWidth(noteLines[i], size: size, face: "SemiBold"))), y: 1)
-                        .frame(width: width, height: h)
-                }
+            if skip {
+                ForEach(noteRows.indices, id: \.self) { index in rowView(noteRows[index]) }
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: nameStep)
