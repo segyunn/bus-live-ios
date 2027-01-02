@@ -50,7 +50,7 @@
       return {
         name: fullName(label),
         nameParts: typeof stationNameParts === 'function' ? stationNameParts(fullName(label).replace(/\s*\((?:통과|미정차)\)$/,'')) : null,
-        subName: label.querySelector('.st-diagram-sub')?.textContent.trim() ||
+        subName: (label.querySelector('.st-diagram-sub')?.dataset.full || label.querySelector('.st-diagram-sub')?.textContent.trim()) ||
           (isRail() && typeof stationSub === 'function' ? stationSub(fullName(label).replace(/\s*\((?:통과|미정차)\)$/,''), typeof metro !== 'undefined' ? metro?.lineOf?.get(state.routeObj.raw_no)?.region || '수도권' : '수도권').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim() : ''),
         style: ['passed', 'bold', 'alert', 'skipped-stop'].find(s => label.classList.contains('name-' + s)) || '',
         dot: isAlight ? 'alight' : dot ? (kind || 'stop') : '',
@@ -231,7 +231,8 @@
   const soundOn = () => localStorage.getItem('bus_alert_sound') !== 'off';
 
   function stationNames(name, rail) {
-    const markup = rail && typeof stationSub === 'function' ? stationSub(name) : '';
+    const region = typeof metro !== 'undefined' ? metro?.lineOf?.get(state.routeObj?.raw_no)?.region || '수도권' : '수도권';
+    const markup = rail && typeof stationSub === 'function' ? stationSub(name, region) : '';
     const sub = markup.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().replace(/^\(|\)$/g, '');
     return { speechTarget: sub ? `${name}, ${sub}` : name,
       displayTarget: sub ? `${name}(${sub})` : name };
@@ -304,7 +305,8 @@
     const changed = !started && lastGuidanceKey !== guidanceKey && guidanceParts(details).length > 0;
     if (started || changed) {
       // start* 는 음성용, startPlace·startSummary 는 알림 배너용이에요.
-      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, sound: soundOn(), ...details,
+      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, speechName: stationNames(targetName, rail).speechTarget, sound: soundOn(), ...details,
+        guidanceSpeechTarget: stationNames(details.guidanceTarget, rail).speechTarget,
         startPlace: alertPlace(stationNames(targetName, rail).displayTarget, rail),
         ...(started && count ? { startLeft: count.left, startEta: count.etaSeconds, countName: count.name,
           startSummary: count.left > 3 ? remainingLabel(count.left, count.etaSeconds) : '' } : {}) });
@@ -469,6 +471,7 @@
       fastTransfer,
       doorSide,
       guidanceTarget,
+      guidanceSpeechTarget: stationNames(guidanceTarget, rail).speechTarget,
       arrivalBody,
       transferNotice,
       diagram: JSON.stringify(diagram) });
@@ -495,7 +498,8 @@
       if (typeof state !== 'undefined' && state.routeObj && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
         const stop = guideTargetStop();
         if (stop?.name) {
-          const rail = guideRail(), { displayTarget } = stationNames(stop.name, rail);
+          const rail = guideRail(), { displayTarget, speechTarget } = stationNames(stop.name, rail);
+          if (rail && speechTarget !== stop.name) payload.body = guideArrivalBody({...stop, name: speechTarget});
           const targetStation = state.stations?.find(s => s.ord === state.targetOrd);
           const details = targetStation ? targetDetails(rail, false, stop.name, targetStation) : {};
           const transferNotice = guideTransferMessage(stop, true);

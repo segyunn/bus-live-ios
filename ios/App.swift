@@ -185,13 +185,14 @@ struct BusWeb: UIViewRepresentable {
                 if started { skipAlightStart = false; skipBoardStart = false }
                 let info = guidanceSpeech(data, includeStation: boarding)
                 let targetName = data["targetName"] as? String ?? ""
+                let speechName = data["speechName"] as? String ?? targetName
                 var prefix = ""
                 if started {
                     if boarding {
                         if !skip { prefix = "승차 알림을 시작합니다." }
                     } else {
                         let railTarget = data["rail"] as? Bool == true
-                        let destination = targetName.isEmpty ? "" : targetName + (railTarget ? (targetName.hasSuffix("역") ? "까지 " : " 역까지 ") : (targetName.hasSuffix("정류장") ? "까지 " : " 정류장까지 "))
+                        let destination = speechName.isEmpty ? "" : speechName + (railTarget ? (speechName.hasSuffix("역") ? "까지 " : " 역까지 ") : (speechName.hasSuffix("정류장") ? "까지 " : " 정류장까지 "))
                         let boardingPrefix = skip && !boardingArrivalDelivered && !boardedPlace.isEmpty ? "\(boardedPlace)에 도착했습니다. " : ""
                         prefix = boardingPrefix + destination + "하차 알림을 시작합니다."
                     }
@@ -200,8 +201,14 @@ struct BusWeb: UIViewRepresentable {
                 var remaining = ""
                 if started, let left = data["startLeft"] as? Int, left > 3 {
                     rail = data["rail"] as? Bool == true
-                    remaining = sentence(data["countName"] as? String ?? targetName, left: left, boarding: boarding,
-                                         number: "", moving: false, etaSeconds: (data["startEta"] as? NSNumber)?.intValue)
+                    let eta = (data["startEta"] as? NSNumber)?.intValue
+                    if boarding {
+                        remaining = sentence(data["countName"] as? String ?? speechName, left: left, boarding: true,
+                                             number: "", moving: false, etaSeconds: eta)
+                    } else {
+                        let minutes = eta.map { $0 > 0 ? "\(max(1, $0 / 60))분, " : "" } ?? ""
+                        remaining = "\(minutes)\(countWord(left)) 개 전입니다."
+                    }
                 }
                 let text = [prefix, info, remaining].filter { !$0.isEmpty }.joined(separator: " ")
                 // 배너에는 음성 문장 대신 짧은 항목만 보여요.
@@ -587,7 +594,7 @@ struct BusWeb: UIViewRepresentable {
             } else if let exit = data["fastExit"] as? String, !exit.isEmpty {
                 parts.append("빠른 하차는 \(exit)입니다.")
             }
-            if includeStation, !parts.isEmpty, let name = data["guidanceTarget"] as? String, !name.isEmpty {
+            if includeStation, !parts.isEmpty, let name = (data["guidanceSpeechTarget"] ?? data["guidanceTarget"]) as? String, !name.isEmpty {
                 let base = name.hasSuffix("역") ? String(name.dropLast()).trimmingCharacters(in: .whitespaces) : name
                 parts.insert("하차역은 \(base) 역입니다.", at: 0)
             }
@@ -724,14 +731,24 @@ struct BusWeb: UIViewRepresentable {
         private func speak() {
             guard let text = pendingSpeech, audioAllowed else { stopSound(); return }
             pendingSpeech = nil
-            // 버스 번호는 숫자마다 끊어 읽고, 정류장 이름의 점은 공백으로 읽어요.
-            // 푸시에는 4-1 표기를 유지하고 음성 안내에서만 4다시1로 읽어요.
-            let speechText = text.components(separatedBy: ".").map { part in
-                if part.contains("빠른 하차는 ") || part.contains("빠른 환승은 ") {
-                    return part.replacingOccurrences(of: #"(?<=\d)-(?=\d)"#, with: "다시", options: .regularExpression)
+            // 화면 및 배너의 번호는 유지하고, 음성만 칸과 문을 명확하게 읽어요.
+            let ordinals = ["", "첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"]
+            func ordinal(_ number: Int) -> String {
+                number > 0 && number < ordinals.count ? ordinals[number] + " 번째" : "\(number) 번째"
+            }
+            let speechText = text.components(separatedBy: ".").map { part -> String in
+                guard part.contains("빠른 하차") || part.contains("빠른 환승"),
+                      let regex = try? NSRegularExpression(pattern: #"([0-9]+)\s*-\s*([0-9]+)"#) else { return part }
+                let source = part as NSString
+                var result = part
+                for match in regex.matches(in: part, range: NSRange(location: 0, length: source.length)).reversed() {
+                    guard let car = Int(source.substring(with: match.range(at: 1))),
+                          let door = Int(source.substring(with: match.range(at: 2))),
+                          let range = Range(match.range, in: result) else { continue }
+                    result.replaceSubrange(range, with: "\(ordinal(car)) 칸, \(ordinal(door)) 문")
                 }
-                return part
-            }.joined(separator: ".")
+                return result
+            }.joined(separator: ".").replacingOccurrences(of: #"(?i)\bDDP\b"#, with: "디디피", options: .regularExpression)
             let numbered = pronounceMinutes(pronounceBusNumbers(speechText))
             // 「여섯개 전」처럼 붙여 읽어야 자연스러워요. 화면·알림 글자는 그대로 둬요.
             let spoken = numbered.replacingOccurrences(of: "(?<=[가-힣])\\.(?=[가-힣])", with: " ", options: .regularExpression)
@@ -913,7 +930,7 @@ struct BusWeb: UIViewRepresentable {
                     state.nameStep = Int(slot) * 2
                     // 긴 환승 안내나 역 이름이 있을 때만 중간에 더 갱신해요.
                     // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
-                    let nameRoll = state.diagram.nodes.contains { $0.name.count >= 8 || ($0.subName?.isEmpty == false && $0.name.count >= 5) }
+                    let nameRoll = state.diagram.nodes.contains { $0.name.count >= 8 || ($0.subName.map { $0.count >= 5 } ?? false) || ($0.subName?.isEmpty == false && $0.name.count >= 5) }
                     let long = state.transfer?.isEmpty == false || nameRoll
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     if !long, state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
