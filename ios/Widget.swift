@@ -50,10 +50,14 @@ struct LivBusStatusWidget: Widget {
                 HStack(spacing: 4) {
                     Image(systemName: context.displayTrip.icon)
                         .font(.system(size: 14, weight: .semibold))
-                    Text(compactLeadingName(context))
-                        .foregroundColor(compactShowsDestination(context) ? .white : Color.liveRoute(context.state.diagram.line))
-                        .font(.app(15, .heavy))
-                        .lineLimit(1).minimumScaleFactor(0.55)
+                    if compactShowsDestination(context) && compactLeadingName(context).hasSuffix(" 급행") {
+                        ExpressDestinationLabel(text: compactLeadingName(context), size: 14, weight: .heavy)
+                    } else {
+                        Text(compactLeadingName(context))
+                            .foregroundColor(compactShowsDestination(context) ? .white : Color.liveRoute(context.state.diagram.line))
+                            .font(.app(15, .heavy))
+                            .lineLimit(1).minimumScaleFactor(0.55)
+                    }
                 }
                 .foregroundColor(Color.liveRoute(context.state.diagram.line))
             } compactTrailing: {
@@ -136,7 +140,7 @@ struct LivBusStatusWidget: Widget {
         let trip = context.displayTrip
         let destination = trip.endpoints.trimmingCharacters(in: .whitespacesAndNewlines)
         return trip.rail == true && context.state.boarding == true &&
-            (destination.hasSuffix(" 행") || destination == "내선순환" || destination == "외선순환") &&
+            (destination.hasSuffix(" 행") || destination.hasSuffix(" 급행") || destination == "내선순환" || destination == "외선순환") &&
             (context.state.compactPhase ?? 0) % 2 == 1
     }
     private func compactLeadingName(_ context: ActivityViewContext<Trip>) -> String {

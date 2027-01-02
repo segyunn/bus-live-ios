@@ -197,7 +197,7 @@ struct FavoriteArrivalProvider: AppIntentTimelineProvider {
                 }.compactMap { row in
                     let time = Date(timeIntervalSince1970: row.at / 1000 + row.seconds)
                     guard time > now else { return nil }
-                    return FavoriteArrival(id: row.no, label: (line.isEmpty ? row.line + " · " : "") + (row.end.hasSuffix("행") ? row.end : row.end + "행"), time: time, remaining: nil, express: row.express == true)
+                    return FavoriteArrival(id: row.no, label: (line.isEmpty ? row.line + " · " : "") + (row.express == true ? row.end.replacingOccurrences(of: "\\s*행$", with: "", options: .regularExpression) + " 급행" : (row.end.hasSuffix("행") ? row.end : row.end + "행")), time: time, remaining: nil, express: row.express == true)
                 }
                 entry.checked = (result.rows ?? []).filter { line.isEmpty || normalize($0.line) == normalize(line) }.map { Date(timeIntervalSince1970: $0.at / 1000) }.max()
             } else {
@@ -268,16 +268,15 @@ struct FavoriteArrivalWidgetView: View {
                         } else if let remaining = row.remaining {
                             Text(remaining == 0 ? "곧 도착" : "\(remaining)개 전").font(.app(index == 0 ? 16 : 13, .bold)).lineLimit(1)
                         }
-                        if row.express {
-                            Text("급행").font(.app(9, .bold))
-                                .padding(.horizontal, 3).padding(.vertical, 1)
-                                .background(routeColor, in: RoundedRectangle(cornerRadius: 3))
-                        }
                         Spacer(minLength: 0)
                     }.foregroundStyle(.white)
                     if !row.label.isEmpty {
-                        Text(row.label).font(.app(10, .medium))
-                            .foregroundStyle(.white.opacity(0.76)).lineLimit(1).minimumScaleFactor(0.7)
+                        if row.express && row.label.hasSuffix(" 급행") {
+                            ExpressDestinationLabel(text: row.label, size: 10, color: .white.opacity(0.76))
+                        } else {
+                            Text(row.label).font(.app(10, .medium))
+                                .foregroundStyle(.white.opacity(0.76)).lineLimit(1).minimumScaleFactor(0.7)
+                        }
                     }
                 }
             }
