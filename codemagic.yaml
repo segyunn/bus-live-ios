@@ -12,6 +12,12 @@ workflows:
           cd "$(git rev-parse --show-toplevel)"
           git apply --check scripts/live-activity-1.8.3.patch
           git apply scripts/live-activity-1.8.3.patch
+      - name: iOS 1.8.4 역 이름 표시 조정 적용
+        script: |
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          git apply --check scripts/live-activity-1.8.4.patch
+          git apply scripts/live-activity-1.8.4.patch
       - name: XcodeGen 설치
         script: |
           set -euo pipefail

@@ -1,0 +1,117 @@
+--- a/ios/RouteDiagram.swift
++++ b/ios/RouteDiagram.swift
+@@ -309,8 +309,8 @@
+     private var labelTop: CGFloat { density == .island ? 26.5 : 36 }
+     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
+-    private var labelFontSize: CGFloat { density == .island ? 14.5 : 10.5 }
++    private var labelFontSize: CGFloat { density == .island ? 13.5 : 10 }
+     private var noteFontBase: CGFloat { density == .island ? 13 : 9.5 }
+     // 노선도의 두 이름 줄에만 높이를 더 주고, 다른 텍스트의 글자 크기는 유지해요.
+-    private var labelHeight: CGFloat { density == .island ? 34 : 10.5 * 2.48 }
++    private var labelHeight: CGFloat { density == .island ? 32 : 10 * 2.48 }
+     private var labelInset: CGFloat { density == .island ? 3 : 7 }
+ 
+@@ -383,5 +383,8 @@
+             break
+         }
+-        if note == nil, let sub = node.subName, !sub.isEmpty { note = sub }
++        if note == nil, let sub = node.subName {
++            let cleaned = sub.trimmingCharacters(in: CharacterSet(charactersIn: "()（）").union(.whitespacesAndNewlines))
++            if !cleaned.isEmpty { note = cleaned }
++        }
+         let shown = note == "(통과)" || note == "(미정차)" ? 1 : 2
+         let overrides: [String: [String]] = [
+@@ -428,4 +431,6 @@
+ 
+     private func subtitleLines(_ label: String, width: CGFloat, size: CGFloat) -> [String] {
++        if label == "강동구민회관앞" { return ["강동구민", "회관앞"] }
++        if label == "어린이대공원후문" { return ["어린이대", "공원후문"] }
+         func measure(_ text: String) -> CGFloat { textWidth(text, size: size, face: "SemiBold") }
+         guard measure(label) > width, label.count > 3 else { return [label] }
+@@ -461,5 +466,7 @@
+             scale: min(1, width / max(1, textWidth($0, size: noteSize, face: "SemiBold"))),
+             subtitle: subtitle, strong: true) }
+-        let fixed = subtitle && mainRows.count == 1
++        // 굽은다리는 요청한 세 줄 순환을 사용하고, 다른 한 줄 주역명은 고정해요.
++        let joined = node.name == "굽은다리" && layout.note == "강동구민회관앞"
++        let fixed = subtitle && mainRows.count == 1 && !joined
+         let skip = layout.note != nil && !subtitle
+         let pinned = fixed ? Array(mainRows.prefix(1)) : []
+@@ -468,7 +475,9 @@
+         let count = rolling.count
+         let roll = !reduceMotion && count > shown
+-        // Each actual line and one blank are a single step; the fixed main name never moves.
+-        let period = max(1, count + 1)
+-        let first = roll ? max(0, nameStep) : 0
++        // 고정 주역명은 부역명만 빈 줄 없이 순환해요. 함께 흐르는 부역명은
++        // 마지막 줄과 빈 줄까지 보여 준 다음, 빈 줄이 위로 올라오기 전에 처음으로 돌아가요.
++        let period = max(1, fixed ? count : count + 1)
++        let phase = roll ? max(0, nameStep) : 0
++        let first = roll && subtitle && !fixed ? phase + phase / count : phase
+         let rows = Array(first..<(first + (roll ? shown : min(shown, count))))
+         let blank = LabelRow(text: " ", size: labelFontSize, scale: 1, subtitle: false, strong: false)
+@@ -500,5 +509,5 @@
+         .frame(width: width, height: labelHeight, alignment: .top)
+         .accessibilityElement(children: .ignore)
+-        .accessibilityLabel([node.name, node.subName ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
++        .accessibilityLabel([node.name, subtitle ? layout.note ?? "" : ""].filter { !$0.isEmpty }.joined(separator: " "))
+     }
+ 
+@@ -765,8 +774,28 @@
+     }
+ 
++    private func stationParts(_ value: String) -> (main: String, sub: String)? {
++        // displayTarget is supplied only for rail trips; leave bus route qualifiers untouched.
++        guard diagram.displayTarget != nil,
++              let last = value.last, last == ")" || last == "）",
++              let open = value.lastIndex(where: { $0 == "(" || $0 == "（" }), open != value.startIndex else { return nil }
++        let sub = value[value.index(after: open)..<value.index(before: value.endIndex)].trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !sub.isEmpty, sub != "통과", sub != "미정차" else { return nil }
++        return (value[..<open].trimmingCharacters(in: .whitespacesAndNewlines), sub)
++    }
++
++    private func stationLabel(_ value: String) -> Text {
++        guard let parts = stationParts(value) else { return Text(value) }
++        return Text(parts.main) + Text(" " + parts.sub).font(.app(fontSize * 0.83, .semibold)).foregroundColor(faint)
++    }
++
++    private func stationWidth(_ value: String) -> CGFloat {
++        guard let parts = stationParts(value) else { return measure(value) }
++        return measure(parts.main) + textWidth(" " + parts.sub, size: fontSize * 0.83, face: "SemiBold")
++    }
++
+     private var oneLine: some View {
+         HStack(spacing: 10) {
+             HStack(spacing: 2) {
+-                Text(parts.name)
++                stationLabel(parts.name)
+                 badges(diagram.statusTransfers)
+                 if !parts.tail.isEmpty { Text(parts.tail) }
+@@ -774,5 +803,5 @@
+             Spacer(minLength: 0)
+             HStack(spacing: 2) {
+-                Text(target)
++                stationLabel(target)
+                 badges(diagram.targetTransfers)
+                 if !target.isEmpty { Text(action).padding(.leading, 2) }
+@@ -784,9 +813,9 @@
+         HStack(spacing: 2) {
+             if showTarget {
+-                Text(target).truncationMode(.middle).minimumScaleFactor(0.7)
++                stationLabel(target).truncationMode(.middle).minimumScaleFactor(0.7)
+                 badges(diagram.targetTransfers)
+                 Text(action).padding(.leading, 2).fixedSize()
+             } else {
+-                Text(parts.name).truncationMode(.middle).minimumScaleFactor(0.7)
++                stationLabel(parts.name).truncationMode(.middle).minimumScaleFactor(0.7)
+                 badges(diagram.statusTransfers)
+                 if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
+@@ -832,6 +861,6 @@
+ 
+     private var oneLineWidth: CGFloat {
+-        let status = measure(parts.name) + badgesWidth(diagram.statusTransfers) + measure(parts.tail) + 2
+-        let goal = target.isEmpty ? 0 : measure(target) + badgesWidth(diagram.targetTransfers) + measure(action) + 4
++        let status = stationWidth(parts.name) + badgesWidth(diagram.statusTransfers) + measure(parts.tail) + 2
++        let goal = target.isEmpty ? 0 : stationWidth(target) + badgesWidth(diagram.targetTransfers) + measure(action) + 4
+         return status + 10 + goal + 2
+     }
