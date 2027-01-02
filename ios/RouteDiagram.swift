@@ -228,6 +228,8 @@ enum IslandLayout {
         return min(numberSize, 80 / CGFloat(number.count))
     }
     static let countSize: CGFloat = 27
+    // 펼친 화면의 역명과 '방화 행'은 같은 글자 크기를 사용합니다.
+    static let destinationSize: CGFloat = 13
     // 화면이 둥글게 잘리는 위쪽 모서리에서 두 제목을 조금 안으로 들여요.
     static let sideInset: CGFloat = 14
     static let topMargin: CGFloat = 10
@@ -272,7 +274,7 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? IslandLayout.destinationSize : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
                 .padding(.horizontal, 14).padding(.bottom, 1)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation, slid: slid, nameStep: nameStep).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, rotation: rotation, slid: slid, transfer: transfer, transferMark: transferMark).padding(.horizontal, 16)
@@ -295,9 +297,10 @@ struct RouteCard: View {
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 26.5 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
-    private var labelFontSize: CGFloat { density == .island ? 12 : 9.5 }
-    // 글씨는 키우되 노선도 전체 높이는 종전과 같게 유지해요.
-    private var labelHeight: CGFloat { density == .island ? 25 : 9.5 * 2.48 }
+    private var labelFontSize: CGFloat { density == .island ? IslandLayout.destinationSize : 9.5 }
+    // 확대 아일랜드에서만 두 줄의 13pt 글자가 잘리지 않도록 줄 높이를 확보해요.
+    private var labelHeight: CGFloat { density == .island ? 31 : 9.5 * 2.48 }
+    private var labelInset: CGFloat { density == .island ? 3 : 7 }
 
     var body: some View {
         GeometryReader { geometry in
@@ -325,9 +328,9 @@ struct RouteCard: View {
                     if (!node.dot.isEmpty || node.alightMarker) && (node.chevron != "dot" || node.alightMarker) {
                         dot(node).position(x: x, y: dotY).zIndex(node.alightMarker ? 3 : 0)
                     }
-                    nameLabel(node, width: max(0, slot - 7))
+                    nameLabel(node, width: max(0, slot - labelInset))
                         .foregroundColor(node.style == "alert" ? Color(hex: "#FF6B5E") : node.style == "passed" || node.style == "skipped-stop" ? faint : .white)
-                        .frame(width: max(0, slot - 7), height: labelHeight, alignment: .top)
+                        .frame(width: max(0, slot - labelInset), height: labelHeight, alignment: .top)
                         .position(x: x, y: labelTop + labelHeight / 2)
                 }
                 // 선과 역 테두리의 빛을 같은 하나의 그라데이션으로 그려 위상이 어긋나지 않아요.
@@ -357,7 +360,7 @@ struct RouteCard: View {
     private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, roll: Bool, note: String?) {
         let strong = node.style == "bold" || node.style == "alert"
         func measure(_ line: String) -> CGFloat {
-            textWidth(line, size: labelFontSize, face: strong ? "ExtraBold" : "Medium")
+            textWidth(line, size: labelFontSize, face: strong ? "ExtraBold" : (density == .island ? "SemiBold" : "Medium"))
         }
         let available = max(1, width - 2)
         var name = node.name
@@ -389,9 +392,20 @@ struct RouteCard: View {
             }
         }
         let scale = min(1, available / max(1, widest))
-        if scale >= 0.78 || reduceMotion { return (lines, scale, false, note) }
+        if scale >= (density == .island ? 0.9 : 0.78) || reduceMotion { return (lines, scale, false, note) }
         var wrapped = [String]()
-        for piece in pieces {
+        // 긴 의미 단위도 확대 화면에서는 지나치게 압축하지 않고 다음 줄로 나눠요.
+        let wrapPieces = pieces.flatMap { piece -> [String] in
+            guard density == .island, measure(piece) > available / 0.9 else { return [piece] }
+            var chunks = [String]()
+            for char in piece {
+                if let last = chunks.last, measure(last + String(char)) <= available {
+                    chunks[chunks.count - 1] = last + String(char)
+                } else { chunks.append(String(char)) }
+            }
+            return chunks
+        }
+        for piece in wrapPieces {
             if let last = wrapped.last, measure(last + piece) <= available {
                 wrapped[wrapped.count - 1] = last + piece
             } else { wrapped.append(piece) }
@@ -447,7 +461,7 @@ struct RouteCard: View {
         let rows = Array(first..<(first + (roll ? shown : min(shown, count))))
         let blank = LabelRow(text: " ", size: labelFontSize, scale: 1, subtitle: false, strong: false)
         func rowView(_ row: LabelRow) -> some View {
-            Text(row.text).font(.app(row.size, row.subtitle ? .semibold : row.strong ? .heavy : .medium))
+            Text(row.text).font(.app(row.size, row.subtitle ? .semibold : row.strong ? .heavy : (density == .island ? .semibold : .medium)))
                 .foregroundColor(row.subtitle ? faint : nil)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: true)
                 .scaleEffect(x: row.scale, y: 1)
