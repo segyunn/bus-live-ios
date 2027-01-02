@@ -15,7 +15,7 @@ struct LivBusStatusWidget: Widget {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
                              status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
-                             allowWave: !isStale(context), rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context), transferMark: transferMark(context))
+                             allowWave: !isStale(context), rotation: rotation(context), slid: context.state.slid == true, nameStep: context.state.nameStep ?? 0, transfer: transferText(context), transferMark: transferMark(context))
             // 투명에 가까운 색을 주면 iOS 26부터 시스템 유리 효과가 보여요.
             .activityBackgroundTint(.black.opacity(0.5))
             .activitySystemActionForegroundColor(.white)
@@ -43,7 +43,7 @@ struct LivBusStatusWidget: Widget {
                     ExpandedIslandDetails(endpoints: context.displayTrip.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
                                           diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
-                                          rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context), transferMark: transferMark(context), rail: context.displayTrip.rail == true)
+                                          rotation: rotation(context), slid: context.state.slid == true, nameStep: context.state.nameStep ?? 0, transfer: transferText(context), transferMark: transferMark(context), rail: context.displayTrip.rail == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {

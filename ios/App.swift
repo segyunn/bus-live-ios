@@ -379,6 +379,7 @@ struct BusWeb: UIViewRepresentable {
             next.compactPhase = lastContent?.compactPhase ?? 0
             next.rotation = lastContent?.rotation ?? 0
             next.slid = lastContent?.slid
+            next.nameStep = lastContent?.nameStep
             if let transfer = data["transfer"] as? String, !transfer.isEmpty {
                 next.transfer = transfer
                 next.transferShort = data["transferShort"] as? Bool ?? false
@@ -907,6 +908,7 @@ struct BusWeb: UIViewRepresentable {
                     state.compactPhase = Int(slot % 12)
                     state.rotation = Int(slot)
                     state.slid = false
+                    state.nameStep = Int(slot) * 3
                     // 긴 환승 안내나 역 이름이 있을 때만 1초 뒤 한 번 더 갱신해요.
                     // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
                     let long = state.transfer?.isEmpty == false || state.diagram.nodes.contains { $0.name.count >= 8 }
@@ -927,6 +929,7 @@ struct BusWeb: UIViewRepresentable {
                     guard !Task.isCancelled, self.activity?.id == activity.id,
                           var moved = self.lastContent, moved.rotation == Int(slot) else { continue }
                     moved.slid = true
+                    moved.nameStep = Int(slot) * 3 + 1
                     let until = (moved.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     if moved.stale != true, until > Date(), moved.diagram.waveEnabled == true {
                         self.tick += 1
@@ -934,6 +937,20 @@ struct BusWeb: UIViewRepresentable {
                     }
                     self.lastContent = moved
                     self.publishIsland(.init(state: moved, staleDate: moved.stale == true ? Date() : until), to: activity)
+                    // 두 줄에 안 들어가는 이름이 있으면 2초에도 갱신해 1초마다 한 줄씩 넘겨요.
+                    guard moved.diagram.nodes.contains(where: { $0.name.count >= 10 }) else { continue }
+                    let thirdAt = epoch + slot * interval + 2_000_000_000
+                    let later = DispatchTime.now().uptimeNanoseconds
+                    if thirdAt > later {
+                        do { try await Task.sleep(nanoseconds: thirdAt - later) }
+                        catch { return }
+                    }
+                    guard !Task.isCancelled, self.activity?.id == activity.id,
+                          var last = self.lastContent, last.rotation == Int(slot) else { continue }
+                    last.nameStep = Int(slot) * 3 + 2
+                    let end = (last.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
+                    self.lastContent = last
+                    self.publishIsland(.init(state: last, staleDate: last.stale == true ? Date() : end), to: activity)
                 }
             }
         }

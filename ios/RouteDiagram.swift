@@ -184,13 +184,14 @@ struct LockActivityCard: View {
     var allowWave = true
     var rotation = 0
     var slid = false
+    var nameStep = 0
     var transfer = ""
     var transferMark = TransferMark()
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
-            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave, rotation: rotation, slid: slid)
+            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave, rotation: rotation, slid: slid, nameStep: nameStep)
             StatusRow(status: status, target: target, diagram: diagram, rotation: rotation, slid: slid, transfer: transfer, transferMark: transferMark)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -242,6 +243,7 @@ struct ExpandedIslandDetails: View {
     var allowWave = true
     var rotation = 0
     var slid = false
+    var nameStep = 0
     var transfer = ""
     var transferMark = TransferMark()
     var rail = false
@@ -250,7 +252,7 @@ struct ExpandedIslandDetails: View {
         VStack(spacing: 0) {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
                 .padding(.horizontal, 14).padding(.bottom, 1)
-            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation, slid: slid).padding(.horizontal, 12)
+            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation, slid: slid, nameStep: nameStep).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, rotation: rotation, slid: slid, transfer: transfer, transferMark: transferMark).padding(.horizontal, 16)
         }
     }
@@ -267,6 +269,7 @@ struct RouteCard: View {
     var allowWave = true
     var rotation = 0
     var slid = false
+    var nameStep = 0
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
@@ -347,9 +350,9 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 최대 두 줄. 넘치면 글자를 누르지 않고 두 줄을 함께 좌우로 흘려요.
+    // 한 번에 최대 두 줄. 넘치면 글자를 누르지 않고 1초마다 한 줄씩 위로 넘겨요.
     // 동작 줄이기를 켠 경우에만 좁혀서 한 화면에 담아요.
-    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, block: CGFloat, roll: Bool) {
+    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, roll: Bool, note: String?) {
         let strong = node.style == "bold" || node.style == "alert"
         func measure(_ line: String) -> CGFloat {
             textWidth(line, size: labelFontSize, face: strong ? "ExtraBold" : "Medium")
@@ -365,57 +368,68 @@ struct RouteCard: View {
         }
         let letters = Array(name)
         var lines = [name], widest = measure(name)
-        // 흘려서 보여줄 때는 점·괄호처럼 읽기 좋은 자리에서 먼저 나눠요.
-        func split(rolling: Bool) {
-            guard note == nil, letters.count > 1 else { return }
+        if widest > available, note == nil, letters.count > 1 {
             var best = CGFloat.infinity
             for i in 1..<letters.count {
                 let a = String(letters[..<i]), b = String(letters[i...])
                 let aw = measure(a), bw = measure(b), w = max(aw, bw)
                 var score: CGFloat = w + abs(aw - bw) * 0.04
                 if marks.contains(letters[i]) { score += available * 0.22 }
-                if rolling && (marks.contains(letters[i - 1]) || letters[i] == "(") { score -= available * 0.4 }
                 if score < best { best = score; lines = [a, b]; widest = w }
             }
         }
-        if widest > available { split(rolling: false) }
-        let rolling = !reduceMotion && widest > available
-        if rolling { split(rolling: true) }
-        if let note { lines.append(note); widest = max(widest, measure(note)) }
-        if rolling { widest = lines.map(measure).max() ?? widest }
-        return (lines, rolling ? 1 : min(1, available / max(1, widest)), widest, rolling)
+        if !reduceMotion && widest > available {
+            // 글자 단위로 줄을 채워요.
+            var wrapped = [""]
+            for letter in letters {
+                let line = wrapped[wrapped.count - 1]
+                if !line.isEmpty && measure(line + String(letter)) > available {
+                    wrapped.append(letter == " " ? "" : String(letter))
+                } else {
+                    wrapped[wrapped.count - 1] = line + String(letter)
+                }
+            }
+            return (wrapped, 1, wrapped.count > (note == nil ? 2 : 1), note)
+        }
+        if let note { widest = max(widest, measure(note)) }
+        return (lines, min(1, available / max(1, widest)), false, note)
     }
 
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         let layout = nameLayout(node, width: width)
         let strong = node.style == "bold" || node.style == "alert"
-        // 흐를 때 이름의 처음과 끝은 흐림 구간 안쪽에서 멈춰요.
-        let fade = min(7, width * 0.14)
-        let travel = layout.roll ? max(0, layout.block - (width - fade * 2)) : 0
+        let lineHeight = labelHeight / 2
+        func text(_ line: String) -> some View {
+            Text(line).font(.app(labelFontSize, strong ? .heavy : .medium))
+                .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                .scaleEffect(x: layout.scale, y: 1, anchor: .center)
+                .frame(width: width, height: lineHeight)
+        }
+        // 통과·미정차 표시가 있으면 이름은 한 줄씩, 표시는 둘째 줄에 고정해요.
+        let shown = layout.note == nil ? 2 : 1
+        let count = layout.lines.count
+        // 마지막 줄 뒤에는 빈 줄을 보여주고, 다음에는 처음 두 줄로 바로 올라가요.
+        let period = count + shown - 1
+        let step = max(0, nameStep)
+        let first = layout.roll ? step / count * period + step % count : 0
+        let rows = layout.roll ? Array(first..<(first + shown)) : Array(0..<count)
         return VStack(spacing: 0) {
-            ForEach(layout.lines.indices, id: \.self) { i in
-                Text(layout.lines[i]).font(.app(labelFontSize, strong ? .heavy : .medium))
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                    .scaleEffect(x: layout.scale, y: 1, anchor: .center)
-                    .frame(height: labelHeight / 2)
+            ZStack(alignment: .top) {
+                // 줄마다 번호를 두어 남는 줄은 위로 밀리고, 나가고 들어오는 줄은 흐려져요.
+                ForEach(rows, id: \.self) { row in
+                    let index = layout.roll ? row % period : row
+                    text(index < count ? layout.lines[index] : " ")
+                        .offset(y: CGFloat(row - first) * lineHeight)
+                        .transition(.asymmetric(insertion: .offset(y: lineHeight).combined(with: .opacity),
+                                                removal: .offset(y: -lineHeight).combined(with: .opacity)))
+                }
             }
+            .frame(width: width, height: CGFloat(layout.roll ? shown : count) * lineHeight, alignment: .top)
+            .clipped()
+            if let note = layout.note { text(note) }
         }
-        // 가운데 정렬 기준이라 이동 폭의 절반씩 움직이면 이름의 처음과 끝이 보여요.
-        .offset(x: (slid ? -0.5 : 0.5) * travel)
-        .animation(slid && !reduceMotion ? .easeInOut(duration: 1) : nil, value: slid)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: nameStep)
         .frame(width: width, height: labelHeight, alignment: .top)
-        .mask {
-            if layout.roll {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: fade / max(1, width)),
-                    .init(color: .black, location: 1 - fade / max(1, width)),
-                    .init(color: .clear, location: 1)
-                ], startPoint: .leading, endPoint: .trailing)
-            } else {
-                Rectangle()
-            }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.name)
     }
@@ -617,6 +631,7 @@ struct StatusRow: View {
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
     var rotation = 0
     var slid = false
+    var nameStep = 0
     var transfer = ""
     var transferMark = TransferMark()
     private var fontSize: CGFloat { compact ? 10 : 10.5 }

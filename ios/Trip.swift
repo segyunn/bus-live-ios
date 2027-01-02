@@ -31,6 +31,7 @@ struct Trip: ActivityAttributes {
         var rotation: Int? = nil
         // 3초 칸이 시작되고 1초 뒤에 켜요. 켜지면 긴 글씨가 왼쪽 부분에서 오른쪽 부분으로 옮겨가요.
         var slid: Bool? = nil
+        var nameStep: Int? = nil
         var compact: String { left == 0 ? "도착" : "\(left)개" }
     }
     var number: String
