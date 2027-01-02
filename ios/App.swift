@@ -200,7 +200,12 @@ struct BusWeb: UIViewRepresentable {
                 if !text.isEmpty {
                     if data["sound"] as? Bool ?? true { playAlert(text) }
                     if !boarding {
-                        send(started ? "하차 알림 시작" : "하차 안내", text, id: started ? "bus-alight-start" : "bus-alight-guidance")
+                        if started {
+                            let title = targetName.isEmpty ? "하차 알림 시작" : "\(targetName) 하차 알림 시작"
+                            send(title, guidanceNotification(data), id: "bus-alight-start")
+                        } else {
+                            send("하차 안내", text, id: "bus-alight-guidance")
+                        }
                     }
                 }
                 return
@@ -284,7 +289,9 @@ struct BusWeb: UIViewRepresentable {
             let expires = checkedAt.addingTimeInterval(Trip.freshSeconds(rail))
             let stale = data["stale"] as? Bool == true || expires <= Date()
             let moving = data["moving"] as? Bool ?? false
-            if sleepAlert && !boarding && !stale && left == 1 { scheduleSleepAlert(target, id: id) }
+            if sleepAlert && !boarding && !stale && left == 1 {
+                scheduleSleepAlert(diagram.displayTarget ?? target, body: guidanceNotification(data), id: id)
+            }
             else { cancelSleepAlert() }
             let notify = (!moving || left == 0) && alerts.shouldNotify(left: left, steps: steps, stale: stale)
             let departureNotice = left == 1 && (steps.contains(1) || (boarding && !guidance.isEmpty)) && moving && !departureAnnounced && !stale
@@ -463,15 +470,15 @@ struct BusWeb: UIViewRepresentable {
             sleepAlertKey = nil
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["bus-sleep-reminder"])
         }
-        private func scheduleSleepAlert(_ target: String, id: String) {
+        private func scheduleSleepAlert(_ target: String, body: String, id: String) {
             guard sleepAlertKey != id else { return }
             sleepAlertKey = id
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             askNotification { [weak self] granted in
                 guard granted, let self, self.sleepAlertKey == id else { return }
                 let content = UNMutableNotificationContent()
-                content.title = "하차 준비"
-                content.body = target + "에서 내릴 준비를 하세요."
+                content.title = target.isEmpty ? "하차 준비" : "\(target) 하차 준비"
+                content.body = body
                 // 기존 블루투스/음성 재생 정책은 변경하지 않습니다.
                 content.sound = UNNotificationSound(named: UNNotificationSoundName("silent.caf"))
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
@@ -527,6 +534,20 @@ struct BusWeb: UIViewRepresentable {
 
         private func arrivalPlace(_ name: String) -> String {
             rail || name.hasSuffix("정류장") ? place(name) : name + " 정류장"
+        }
+
+        private func guidanceNotification(_ data: [String: Any]) -> String {
+            guard data["rail"] as? Bool == true else { return "" }
+            var parts: [String] = []
+            if let transfer = data["fastTransfer"] as? String, !transfer.isEmpty {
+                parts.append("빠른 환승 \(transfer)")
+            } else if let exit = data["fastExit"] as? String, !exit.isEmpty {
+                parts.append("빠른 하차 \(exit)")
+            }
+            if let side = data["doorSide"] as? String, side == "왼쪽" || side == "오른쪽" {
+                parts.append("내리는 문 \(side)")
+            }
+            return parts.joined(separator: " · ")
         }
 
         // 빠른 환승을 우선하고, 승차 안내는 실제 하차할 역을 명시해요.
