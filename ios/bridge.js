@@ -405,6 +405,10 @@
     const { speechTarget, displayTarget } = stationNames(targetName, rail);
     if (rail) diagram.displayTarget = displayTarget;
     const { doorSide, fastExit, fastTransfer, guidanceTarget } = details;
+    let transfer = null;
+    try {
+      if (!boarding && typeof guideTransferBrief === 'function' && guideLeg()?.route?.id === state.routeObj.id) transfer = guideTransferBrief();
+    } catch (_) { /* 환승 안내를 만들지 못해도 현재 위치는 계속 전달해요. */ }
     diagram.guidance = guidanceParts(details).join(' · ');
     let arrivalBody = '', transferNotice = '';
     if (!boarding && typeof guide !== 'undefined' && guide?.shown && !guide.plain && guide.phase === 'ride') {
@@ -422,6 +426,7 @@
       alertSteps: [...state.alertSteps],
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
       boarding, etaSeconds, etaEstimated,
+      transfer: transfer?.text || '', transferShort: !!transfer?.short, transferAt: transfer?.at || [],
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),

@@ -21,6 +21,11 @@ struct Trip: ActivityAttributes {
         var routeNumber: String? = nil
         var routeEndpoints: String? = nil
         var routeRail: Bool? = nil
+        // 현재 위치와 번갈아 보여줄 환승 안내. 남은 시간은 그릴 때 transferAt 으로 계산해요.
+        var transfer: String? = nil
+        var transferShort: Bool? = nil
+        var transferAt: [Date]? = nil
+        var rotation: Int? = nil
         var compact: String { left == 0 ? "도착" : "\(left)개" }
     }
     var number: String

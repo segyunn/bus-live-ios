@@ -56,6 +56,12 @@ extension Font {
     }
 }
 
+private func textWidth(_ text: String, size: CGFloat, face: String) -> CGFloat {
+    let font = CTFontCreateWithName(("Pretendard-" + face) as CFString, size, nil)
+    let styled = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+    return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(styled), nil, nil, nil))
+}
+
 private let dotFill = Color.white
 private let passedFill = Color(hex: "#94A3B8")
 private let muted = Color(hex: "#94A3B8")
@@ -171,13 +177,14 @@ struct LockActivityCard: View {
     var tick = 0
     var status, target: String
     var allowWave = true
-    var alternate = false
+    var rotation = 0
+    var transfer = ""
 
     var body: some View {
         VStack(spacing: 4) {
             header.padding(.horizontal, 6)
-            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave)
-            StatusRow(status: status, target: target, diagram: diagram, alternate: alternate)
+            RouteCard(diagram: diagram, tick: tick, allowWave: allowWave, rotation: rotation)
+            StatusRow(status: status, target: target, diagram: diagram, rotation: rotation, transfer: transfer)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -226,15 +233,16 @@ struct ExpandedIslandDetails: View {
     var diagram: RouteDiagram
     var tick = 0
     var allowWave = true
-    var alternate = false
+    var rotation = 0
+    var transfer = ""
     var rail = false
 
     var body: some View {
         VStack(spacing: 0) {
             RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
                 .padding(.horizontal, 14).padding(.bottom, 2)
-            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
-            StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
+            RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave, rotation: rotation).padding(.horizontal, 12)
+            StatusRow(status: status, target: target, diagram: diagram, compact: true, rotation: rotation, transfer: transfer).padding(.horizontal, 16)
         }
     }
 }
@@ -248,6 +256,7 @@ struct RouteCard: View {
     var tick = 0
     var density: Density = .standard
     var allowWave = true
+    var rotation = 0
     private var dotY: CGFloat { density == .island ? 16 : 23 }
     private var labelTop: CGFloat { density == .island ? 28 : 36 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
@@ -328,15 +337,14 @@ struct RouteCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // 원래 이름과 글자 높이를 유지하고 최대 두 줄, 필요한 만큼만 가로 압축해요.
-    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat) {
+    // 최대 두 줄. 조금 넘치면 가로로 압축하고, 많이 넘치면 rolls 만큼 좌우로 흘려요.
+    private func nameLayout(_ node: RouteDiagram.Node, width: CGFloat) -> (lines: [String], scale: CGFloat, rolls: [CGFloat]) {
         let strong = node.style == "bold" || node.style == "alert"
-        let font = CTFontCreateWithName((strong ? "Pretendard-ExtraBold" : "Pretendard-Medium") as CFString, labelFontSize, nil)
         func measure(_ line: String) -> CGFloat {
-            let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
-            return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), nil, nil, nil))
+            textWidth(line, size: labelFontSize, face: strong ? "ExtraBold" : "Medium")
         }
         let available = max(1, width - 2)
+        let marks = ".·ㆍ・,)"
         var name = node.name
         var note: String? = nil
         for suffix in ["(미정차)", "(통과)"] where name.hasSuffix(" " + suffix) {
@@ -346,27 +354,39 @@ struct RouteCard: View {
         }
         let letters = Array(name)
         var lines = [name], widest = measure(name)
-        if note == nil && widest > available && letters.count > 1 {
+        // 흘려서 보여줄 때는 점·괄호처럼 읽기 좋은 자리에서 먼저 나눠요.
+        func split(rolling: Bool) {
+            guard note == nil, letters.count > 1 else { return }
             var best = CGFloat.infinity
             for i in 1..<letters.count {
                 let a = String(letters[..<i]), b = String(letters[i...])
                 let aw = measure(a), bw = measure(b), w = max(aw, bw)
-                let score = w + abs(aw - bw) * 0.04 + (".·ㆍ・,)".contains(letters[i]) ? available * 0.22 : 0)
+                var score: CGFloat = w + abs(aw - bw) * 0.04
+                if marks.contains(letters[i]) { score += available * 0.22 }
+                if rolling && (marks.contains(letters[i - 1]) || letters[i] == "(") { score -= available * 0.4 }
                 if score < best { best = score; lines = [a, b]; widest = w }
             }
         }
+        if widest > available { split(rolling: false) }
+        let rolling = !reduceMotion && available / max(1, widest) < 0.9
+        if rolling { split(rolling: true) }
         if let note { lines.append(note); widest = max(widest, measure(note)) }
-        return (lines, min(1, available / max(1, widest)))
+        let rolls = lines.map { rolling ? max(0, measure($0) - available) : 0 }
+        return (lines, rolling ? 1 : min(1, available / max(1, widest)), rolls)
     }
 
     private func nameLabel(_ node: RouteDiagram.Node, width: CGFloat) -> some View {
         let layout = nameLayout(node, width: width)
         let strong = node.style == "bold" || node.style == "alert"
+        let atEnd = rotation % 2 == 1
         return VStack(spacing: 0) {
             ForEach(layout.lines.indices, id: \.self) { i in
                 Text(layout.lines[i]).font(.app(labelFontSize, strong ? .heavy : .medium))
                     .lineLimit(1).fixedSize(horizontal: true, vertical: true)
                     .scaleEffect(x: layout.scale, y: 1, anchor: .center)
+                    // 가운데 정렬 기준이라 넘친 폭의 절반씩 움직이면 이름의 처음과 끝이 보여요.
+                    .offset(x: (atEnd ? -0.5 : 0.5) * layout.rolls[i])
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.9), value: atEnd)
                     .frame(width: width, height: labelHeight / 2)
             }
         }
@@ -562,12 +582,16 @@ struct RouteCard: View {
     }
 }
 
-// 노선도 아래 한 줄: 왼쪽은 지금 버스 상태, 오른쪽은 목표 정류장. 길면 둘을 번갈아 보여줘요.
+// 노선도 아래 한 줄: 지금 상태와 목표 정류장, 환승 안내를 3초마다 차례로 보여줘요.
+// 환승 안내가 길면 3초마다 왼쪽으로 흘려 끝까지 보여준 뒤 처음으로 돌아가요.
 struct StatusRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var status, target: String
     var diagram: RouteDiagram
     var compact = false // 펼친 아일랜드는 위아래 여백을 줄여요.
-    var alternate = false
+    var rotation = 0
+    var transfer = ""
+    private var fontSize: CGFloat { compact ? 10 : 10.5 }
 
     @ViewBuilder private func badges(_ items: [RouteDiagram.Transfer]?) -> some View {
         let side: CGFloat = compact ? 12 : 13
@@ -610,10 +634,9 @@ struct StatusRow: View {
         }
     }
 
-    // 긴 이름이 있으면 지금 상태와 목표를 2초마다 번갈아 한 줄 전체에 보여줘요.
-    private var oneAtATime: some View {
+    private func oneAtATime(showTarget: Bool) -> some View {
         HStack(spacing: 2) {
-            if alternate && !target.isEmpty {
+            if showTarget {
                 Text(target).truncationMode(.middle).minimumScaleFactor(0.7)
                 badges(diagram.targetTransfers)
                 Text(action).padding(.leading, 2).fixedSize()
@@ -623,20 +646,63 @@ struct StatusRow: View {
                 if !parts.tail.isEmpty { Text(parts.tail).fixedSize() }
             }
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    private func measure(_ text: String) -> CGFloat { textWidth(text, size: fontSize, face: "Bold") }
+
+    private func badgesWidth(_ items: [RouteDiagram.Transfer]?) -> CGFloat {
+        (items ?? []).reduce(0) { sum, mark in
+            sum + 2 + max(compact ? 12 : 13, textWidth(mark.name, size: compact ? 8 : 9, face: "Bold") + 4)
+        }
+    }
+
+    private var oneLineWidth: CGFloat {
+        let status = measure(parts.name) + badgesWidth(diagram.statusTransfers) + measure(parts.tail) + 2
+        let goal = target.isEmpty ? 0 : measure(target) + badgesWidth(diagram.targetTransfers) + measure(action) + 4
+        return status + 10 + goal + 2
+    }
+
+    private func transferOffsets(_ width: CGFloat) -> [CGFloat] {
+        if transfer.isEmpty { return [] }
+        let overflow = measure(transfer) + 2 - width
+        if overflow <= 0 { return [0] }
+        let steps = Int(ceil(overflow / max(1, width * 0.55)))
+        return (0...steps).map { overflow * CGFloat($0) / CGFloat(steps) }
+    }
+
+    private func pages(_ width: CGFloat) -> some View {
+        let split = !target.isEmpty && oneLineWidth > width
+        let statusPages = split ? 2 : 1
+        let offsets = transferOffsets(width)
+        let page = max(0, rotation) % (statusPages + offsets.count)
+        let fade = AnyTransition.opacity.animation(.easeInOut(duration: 0.3))
+        return ZStack {
+            if page >= statusPages {
+                Text(transfer).fixedSize()
+                    .offset(x: -offsets[page - statusPages])
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.9), value: page)
+                    .frame(width: width, alignment: offsets.count > 1 ? .leading : .center)
+                    .transition(fade)
+            } else if split {
+                oneAtATime(showTarget: page == 1).id(page).frame(width: width).transition(fade)
+            } else {
+                oneLine.minimumScaleFactor(0.9).frame(width: width).transition(fade)
+            }
+        }
     }
 
     private var action: String { diagram.boarding == true ? "승차" : "하차" }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            oneLine
-            oneAtATime
+        GeometryReader { geometry in
+            pages(geometry.size.width)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
         }
-        .font(.app(compact ? 10 : 10.5, .bold)).foregroundColor(.white)
+        .font(.app(fontSize, .bold)).foregroundColor(.white)
         .lineLimit(1)
         .padding(.horizontal, 8)
-        .frame(minHeight: compact ? 16 : 19)
+        .frame(height: compact ? 16 : 19)
         // 검은 바탕에서도 보이는 밝은 회색에, 위쪽 테두리를 밝게 해 유리처럼 보이게 해요.
         .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)

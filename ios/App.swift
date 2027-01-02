@@ -363,6 +363,12 @@ struct BusWeb: UIViewRepresentable {
             next.doorSide = doorSide
             next.alternate = lastContent?.alternate ?? false
             next.compactPhase = lastContent?.compactPhase ?? 0
+            next.rotation = lastContent?.rotation ?? 0
+            if let transfer = data["transfer"] as? String, !transfer.isEmpty {
+                next.transfer = transfer
+                next.transferShort = data["transferShort"] as? Bool ?? false
+                next.transferAt = (data["transferAt"] as? [Double])?.map { Date(timeIntervalSince1970: $0 / 1000) }
+            }
             if left == 0, !continues {
                 islandRotation?.cancel()
                 islandRotation = nil
@@ -860,6 +866,7 @@ struct BusWeb: UIViewRepresentable {
                     lastSlot = slot
                     state.alternate = slot % 2 == 1
                     state.compactPhase = Int(slot % 12)
+                    state.rotation = Int(slot)
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     if state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
                         self.tick += 1

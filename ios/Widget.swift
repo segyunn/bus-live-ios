@@ -15,7 +15,7 @@ struct LivBusStatusWidget: Widget {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
                              status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
-                             allowWave: !isStale(context), alternate: context.state.alternate == true)
+                             allowWave: !isStale(context), rotation: rotation(context), transfer: transferText(context))
             // 투명에 가까운 색을 주면 iOS 26부터 시스템 유리 효과가 보여요.
             .activityBackgroundTint(.black.opacity(0.5))
             .activitySystemActionForegroundColor(.white)
@@ -43,7 +43,7 @@ struct LivBusStatusWidget: Widget {
                     ExpandedIslandDetails(endpoints: context.displayTrip.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
                                           diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
-                                          alternate: context.state.alternate == true, rail: context.displayTrip.rail == true)
+                                          rotation: rotation(context), transfer: transferText(context), rail: context.displayTrip.rail == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
@@ -71,6 +71,21 @@ struct LivBusStatusWidget: Widget {
                            highlight: count.highlight, rest: count.rest, detail: detail(context),
                            numberColor: Color.liveRoute(context.state.diagram.line), unit: context.displayTrip.unit,
                            guidance: context.state.diagram.guidance ?? "", countTint: count.tint)
+    }
+    private func rotation(_ context: ActivityViewContext<Trip>) -> Int {
+        context.state.rotation ?? (context.state.alternate == true ? 1 : 0)
+    }
+    private func transferText(_ context: ActivityViewContext<Trip>) -> String {
+        guard let text = context.state.transfer, !text.isEmpty else { return "" }
+        if isStale(context) { return text }
+        let now = Date()
+        let coming = (context.state.transferAt ?? []).filter { $0 > now }.prefix(2)
+        if coming.isEmpty { return text }
+        let times = coming.enumerated().map { index, time -> String in
+            let minutes = Int(time.timeIntervalSince(now)) / 60
+            return (index == 0 ? "이번 " : "다음 ") + (minutes < 1 ? "곧 도착" : "\(minutes)분")
+        }
+        return ((context.state.transferShort == true ? ["환승 시간 부족", text] : [text]) + times).joined(separator: " · ")
     }
     private func soon(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left == 1 && !isStale(context) &&
