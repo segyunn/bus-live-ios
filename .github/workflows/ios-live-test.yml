@@ -93,7 +93,7 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcodebuild -project LivBus.xcodeproj -scheme LivBus -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath sim build
-          xcrun simctl install "$device" sim/Build/Products/Release-iphonesimulator/BusLive.app
+          xcrun simctl install "$device" sim/Build/Products/Release-iphonesimulator/LivBus.app
           xcrun simctl privacy "$device" grant location kr.buspreview.live
           xcrun simctl location "$device" set 35.8483197,127.1578906
           xcrun simctl launch "$device" kr.buspreview.live

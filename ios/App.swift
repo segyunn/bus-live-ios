@@ -196,16 +196,26 @@ struct BusWeb: UIViewRepresentable {
                         prefix = boardingPrefix + destination + "하차 알림을 시작합니다."
                     }
                 }
-                let text = [prefix, info].filter { !$0.isEmpty }.joined(separator: " ")
+                // 세 개보다 많이 남았으면 시작 안내 끝에 남은 시간과 개수를 덧붙여요.
+                var remaining = ""
+                if started, let left = data["startLeft"] as? Int, left > 3 {
+                    rail = data["rail"] as? Bool == true
+                    remaining = sentence(data["countName"] as? String ?? targetName, left: left, boarding: boarding,
+                                         number: "", moving: false, etaSeconds: (data["startEta"] as? NSNumber)?.intValue)
+                }
+                let text = [prefix, info, remaining].filter { !$0.isEmpty }.joined(separator: " ")
                 if !text.isEmpty {
                     if data["sound"] as? Bool ?? true { playAlert(text) }
                     if !boarding {
                         if started {
                             let title = targetName.isEmpty ? "하차 알림 시작" : "\(targetName) 하차 알림 시작"
-                            send(title, guidanceNotification(data), id: "bus-alight-start")
+                            let body = [guidanceNotification(data), remaining].filter { !$0.isEmpty }.joined(separator: "\n")
+                            send(title, body, id: "bus-alight-start")
                         } else {
                             send("하차 안내", text, id: "bus-alight-guidance")
                         }
+                    } else if !remaining.isEmpty {
+                        send("\(targetName) 승차 알림 시작", remaining, id: "bus-board-start")
                     }
                 }
                 return
@@ -303,7 +313,8 @@ struct BusWeb: UIViewRepresentable {
                 let sound = data["sound"] as? Bool ?? true
                 let route = rail ? number : "\(number)번"
                 let vehicle = rail ? "열차" : "버스"
-                var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving)
+                var body = sentence(target, left: left, boarding: boarding, number: number, moving: moving,
+                                    etaSeconds: (data["etaSeconds"] as? NSNumber)?.intValue)
                 if (departureNotice || (boarding && left == 0)), !guidance.isEmpty { body += " " + guidance }
                 if !boarding, left == 0, let arrival = data["arrivalBody"] as? String, !arrival.isEmpty {
                     body = arrival
@@ -576,11 +587,13 @@ struct BusWeb: UIViewRepresentable {
             return parts.joined(separator: " ")
         }
 
-        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool) -> String {
+        private func sentence(_ name: String, left: Int, boarding: Bool, number: String, moving: Bool, etaSeconds: Int?) -> String {
             if left == 0 {
                 return "\(arrivalPlace(name))에 도착했습니다. \(boarding ? "승차" : "하차") 알림을 종료합니다."
             }
-            let count = left == 1 ? "한" : left == 2 ? "두" : left == 3 ? "세" : "\(left)"
+            let words = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"]
+            let count = (1...words.count).contains(left) ? words[left - 1] : "\(left)"
+            let minutes = etaSeconds.map { $0 > 0 ? "\(max(1, $0 / 60))분, " : "" } ?? ""
             if left == 1, moving {
                 if rail {
                     if name.contains(", ") { return "이번 역은 \(place(name))입니다." }
@@ -590,10 +603,10 @@ struct BusWeb: UIViewRepresentable {
                 return "\(arrivalPlace(name))에 곧 도착합니다."
             }
             if rail {
-                return "\(place(name))까지 \(count) 개 전입니다."
+                return "\(place(name))까지 \(minutes)\(count) 개 전입니다."
             }
             let busPlace = name.hasSuffix("정류장") ? name : name + " 정류장"
-            return "\(busPlace)까지 \(count) 개 전입니다."
+            return "\(busPlace)까지 \(minutes)\(count) 개 전입니다."
         }
 
         private func voices(_ english: String, _ korean: String) -> [AVSpeechSynthesisVoice] {

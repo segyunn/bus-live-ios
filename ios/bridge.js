@@ -287,14 +287,21 @@
       doorSide ? '내리는 문 ' + doorSide : ''].filter(Boolean);
   }
 
-  let lastAlarmKey = '', lastGuidanceKey = '';
-  function announceStart(rail, boarding, details, targetName) {
+  let lastAlarmKey = '', lastGuidanceKey = '', startWait = { key: '', at: 0 };
+  function announceStart(rail, boarding, details, targetName, count) {
     const alarmKey = JSON.stringify([state.routeObj?.id, state.alarmMode, state.targetOrd]);
     const guidanceKey = JSON.stringify(details);
     const started = lastAlarmKey !== alarmKey;
+    // 시작 안내 끝에 「N분, M개 전」을 붙이려고 위치와 도착 시간을 최대 6초 기다려요.
+    if (started) {
+      if (startWait.key !== alarmKey) startWait = { key: alarmKey, at: Date.now() };
+      const ready = count && (count.left <= 3 || Number.isFinite(count.etaSeconds));
+      if (!ready && Date.now() - startWait.at < 6000) return;
+    }
     const changed = !started && lastGuidanceKey !== guidanceKey && guidanceParts(details).length > 0;
     if (started || changed) {
-      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, sound: soundOn(), ...details });
+      send({ alarmStart: started, guidanceUpdate: changed, boarding, rail, targetName, sound: soundOn(), ...details,
+        ...(started && count ? { startLeft: count.left, startEta: count.etaSeconds, countName: count.name } : {}) });
     }
     lastAlarmKey = alarmKey;
     lastGuidanceKey = guidanceKey;
@@ -304,7 +311,8 @@
   function notificationSummary({ target, number, rail, boarding, left, moving, etaSeconds, doorSide, fastExit, fastTransfer, guidanceTarget, transferNotice }) {
     const route = rail ? number : number + '번';
     const mode = boarding ? '승차알림' : '하차알림';
-    const heading = left === 0 ? '도착' : left === 1 && Number.isFinite(etaSeconds) && etaSeconds >= 0 && etaSeconds <= 120 ? '곧 도착' : `${left}개 전`;
+    const minutes = Number.isFinite(etaSeconds) && etaSeconds > 0 ? `${Math.max(1, Math.floor(etaSeconds / 60))}분, ` : '';
+    const heading = left === 0 ? '도착' : left === 1 && Number.isFinite(etaSeconds) && etaSeconds >= 0 && etaSeconds <= 120 ? '곧 도착' : `${minutes}${left}개 전`;
     const title = `${target || route} ${heading}`;
     const parts = [];
     if (left > 1 || (left === 1 && !moving)) return { notificationTitle: title, notificationBody: `${route} ${mode}` };
@@ -323,6 +331,36 @@
     if (left === 0) parts.push(!boarding && transferNotice ? '승차알림 시작됨' : mode + ' 종료됨');
     if (!parts.length) parts.push(`${route} ${mode}`);
     return { notificationTitle: title, notificationBody: parts.join(' · ') };
+  }
+
+  function targetEta(found, rail, targetStation, targetName) {
+    let etaSeconds = null, etaEstimated = false;
+    if (rail) {
+      // 알림 화면을 열지 않아도 목표역 도착 정보를 받아요. 요청은 역별 캐시로 공유해요.
+      if (typeof metroArrivalRows === 'function' && targetName) void metroArrivalRows(targetName);
+      const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
+      const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
+      const sharedEta = timetable || estimate;
+      if (Number.isFinite(sharedEta?.seconds) && sharedEta.seconds >= 0) {
+        etaSeconds = sharedEta.seconds;
+        etaEstimated = sharedEta.estimated === true;
+      } else if (typeof metroRouteArrival !== 'function' && Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
+        // 새 웹 코드가 아직 로드되지 않은 경우만 이전 분 단위 값을 사용해요.
+        etaSeconds = estimate.minutes * 60;
+        etaEstimated = true;
+      }
+    } else if (typeof liveEtas !== 'undefined') {
+      const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
+      const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
+      if (entry && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000) {
+        const seconds = Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000);
+        if (seconds >= 0) {
+          etaSeconds = seconds;
+          etaEstimated = entry.estimated === true;
+        }
+      }
+    }
+    return { etaSeconds, etaEstimated };
   }
 
   function snapshot() {
@@ -344,13 +382,17 @@
       send({ stop: true });
     }
     wasTracking = tracking;
-    if (!tracking) { lastAlarmKey = lastGuidanceKey = ''; return; }
+    if (!tracking) { lastAlarmKey = lastGuidanceKey = startWait.key = ''; return; }
     if (!state.routeObj || state.targetOrd == null) return;
     const rail = isRail(), boarding = state.alarmMode === 'BOARD';
     const targetStation = state.stations.find(s => s.ord === state.targetOrd);
     const targetName = targetStation?.name || '';
     const details = targetDetails(rail, boarding, targetName, targetStation);
-    if (targetStation) announceStart(rail, boarding, details, targetName);
+    if (targetStation) {
+      const seen = state.lastFound?.veh_no === state.pickedVeh && Number.isFinite(state.lastFound?.diff) ? state.lastFound : null;
+      announceStart(rail, boarding, details, targetName, seen && { left: Math.max(0, seen.diff),
+        etaSeconds: targetEta(seen, rail, targetStation, targetName).etaSeconds, name: stationNames(targetName, rail).speechTarget });
+    }
     if (!state.lastFound || state.lastFound.veh_no !== state.pickedVeh) return;
     const found = state.lastFound;
     const text = sel => document.querySelector(sel)?.textContent?.trim() || '';
@@ -379,32 +421,7 @@
       diagram.targetTransfers = marks(targetStation);
     }
     const checkedAt = found.fetched_at || 0;
-    let etaSeconds = null, etaEstimated = false;
-    if (rail) {
-      // 알림 화면을 열지 않아도 목표역 도착 정보를 받아요. 요청은 역별 캐시로 공유해요.
-      if (typeof metroArrivalRows === 'function' && targetName) void metroArrivalRows(targetName);
-      const timetable = typeof metroTimetableEta === 'function' ? metroTimetableEta(found.veh_no, state.targetOrd) : null;
-      const estimate = !timetable && typeof metroLiveEta === 'function' ? metroLiveEta(found, state.targetOrd) : null;
-      const sharedEta = timetable || estimate;
-      if (Number.isFinite(sharedEta?.seconds) && sharedEta.seconds >= 0) {
-        etaSeconds = sharedEta.seconds;
-        etaEstimated = sharedEta.estimated === true;
-      } else if (typeof metroRouteArrival !== 'function' && Number.isFinite(estimate?.minutes) && estimate.minutes > 0) {
-        // 새 웹 코드가 아직 로드되지 않은 경우만 이전 분 단위 값을 사용해요.
-        etaSeconds = estimate.minutes * 60;
-        etaEstimated = true;
-      }
-    } else if (typeof liveEtas !== 'undefined') {
-      const stationKey = JSON.stringify([state.routeObj?._cityCode || state.cityCode, state.routeObj.id, targetStation.ord]);
-      const entry = liveEtas.get(JSON.stringify([stationKey, found.veh_no]));
-      if (entry && Number.isFinite(entry.seconds) && Date.now() - entry.at <= 25000) {
-        const seconds = Math.ceil(entry.seconds - (Date.now() - entry.at) / 1000);
-        if (seconds >= 0) {
-          etaSeconds = seconds;
-          etaEstimated = entry.estimated === true;
-        }
-      }
-    }
+    const { etaSeconds, etaEstimated } = targetEta(found, rail, targetStation, targetName);
     const eta = text('#live-main-info .remain-time');
     const { speechTarget, displayTarget } = stationNames(targetName, rail);
     if (rail) diagram.displayTarget = displayTarget;
