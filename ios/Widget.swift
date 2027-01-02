@@ -92,7 +92,7 @@ struct LivBusStatusWidget: Widget {
     }
     private func rotationValues(_ context: ActivityViewContext<Trip>) -> [(text: String, color: Color)] {
         var values: [(text: String, color: Color)] = [("\(context.state.left)개", .white)]
-        if let minute = minutes(context) { values.append((minute, Color(hex: "#8ED8FF"))) }
+        if let minute = minutes(context) { values.append((minute, Color.liveETA)) }
         if let side = door(context) { values.append((side, .white)) }
         return values
     }
@@ -105,7 +105,7 @@ struct LivBusStatusWidget: Widget {
     private func count(_ context: ActivityViewContext<Trip>, size: CGFloat = 30) -> StopCount {
         let left = context.state.left
         let arriving = soon(context)
-        return StopCount(highlight: left == 0 ? "도착" : arriving ? "곧 도착" : "\(left)개", rest: left > 0 && !arriving ? " 전" : "", size: size, tint: Color(hex: "#FF6B5E"))
+        return StopCount(highlight: left == 0 ? "도착" : arriving ? "곧 도착" : "\(left)개", rest: left > 0 && !arriving ? " 전" : "", size: size, tint: Color(hex: left > 3 ? "#FFAA4C" : "#FF6B5E"))
     }
     // 일반 접힘(좌우가 모두 보일 때)에서만 지하철 승차 열차의 실제 행선지를 교대해요.
     private func compactShowsDestination(_ context: ActivityViewContext<Trip>) -> Bool {

@@ -43,6 +43,7 @@ extension Color {
     }
 
     // 검은 실시간 현황에서만 원래 노선색에 흰색을 살짝 섞어 가독성을 높여요.
+    static let liveETA = Color(hex: "#8ED8FF")
     static func liveRoute(_ hex: String) -> Color { Color(hex: hex, whiteMix: 0.23) }
 }
 
@@ -121,7 +122,7 @@ struct RouteInfoRow: View {
     var endpointsSize: CGFloat = 12
     var detailSize: CGFloat = 14
     var guidance = ""
-    var detailColor = Color.white.opacity(0.95)
+    var detailColor = Color.liveETA
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -230,7 +231,7 @@ struct ExpandedIslandDetails: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color(hex: "#8ED8FF"))
+            RouteInfoRow(endpoints: endpoints, detail: detail, endpointsSize: rail ? 13 : 11.5, detailSize: 13, guidance: diagram.guidance ?? "", detailColor: Color.liveETA)
                 .padding(.horizontal, 14).padding(.bottom, 2)
             RouteCard(diagram: diagram, tick: tick, density: .island, allowWave: allowWave).padding(.horizontal, 12)
             StatusRow(status: status, target: target, diagram: diagram, compact: true, alternate: alternate).padding(.horizontal, 16)
