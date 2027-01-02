@@ -15,7 +15,7 @@ struct LivBusStatusWidget: Widget {
         ActivityConfiguration(for: Trip.self) { context in
             LockActivityCard(header: header(context), diagram: context.state.diagram, tick: context.state.tick,
                              status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
-                             allowWave: !isStale(context), rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context))
+                             allowWave: !isStale(context), rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context), transferMark: transferMark(context))
             // 투명에 가까운 색을 주면 iOS 26부터 시스템 유리 효과가 보여요.
             .activityBackgroundTint(.black.opacity(0.5))
             .activitySystemActionForegroundColor(.white)
@@ -43,7 +43,7 @@ struct LivBusStatusWidget: Widget {
                     ExpandedIslandDetails(endpoints: context.displayTrip.endpoints, detail: detail(context),
                                           status: context.state.status, target: context.state.diagram.displayTarget ?? context.state.target,
                                           diagram: context.state.diagram, tick: context.state.tick, allowWave: !isStale(context),
-                                          rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context), rail: context.displayTrip.rail == true)
+                                          rotation: rotation(context), slid: context.state.slid == true, transfer: transferText(context), transferMark: transferMark(context), rail: context.displayTrip.rail == true)
                         .padding(.top, IslandLayout.detailsTopInset)
                 }
             } compactLeading: {
@@ -79,13 +79,22 @@ struct LivBusStatusWidget: Widget {
         guard let text = context.state.transfer, !text.isEmpty else { return "" }
         if isStale(context) { return text }
         let now = Date()
-        let coming = (context.state.transferAt ?? []).filter { $0 > now }.prefix(2)
+        let all = context.state.transferAt ?? []
+        let coming = Array(all.enumerated().filter { $0.element > now }.prefix(2))
         if coming.isEmpty { return text }
-        let times = coming.enumerated().map { index, time -> String in
-            let minutes = Int(time.timeIntervalSince(now)) / 60
-            return (index == 0 ? "이번 " : "다음 ") + (minutes < 1 ? "곧 도착" : "\(minutes)분")
+        let stops = context.state.transferStops ?? []
+        let times = coming.enumerated().map { order, item -> String in
+            let minutes = Int(item.element.timeIntervalSince(now)) / 60
+            var value = (order == 0 ? "" : "다음 ") + (minutes < 1 ? "곧 도착" : "\(minutes)분")
+            if item.offset < stops.count, stops[item.offset] > 0 { value += " \(stops[item.offset])전" }
+            return value
         }
-        return ((context.state.transferShort == true ? ["환승 시간 부족", text] : [text]) + times).joined(separator: " · ")
+        // 첫 열차가 이미 지나갔으면 예전의 부족 표시는 쓰지 않아요.
+        let short = context.state.transferShort == true && coming.first?.offset == 0
+        return ((short ? ["환승 시간 부족", text] : [text]) + times).joined(separator: " · ")
+    }
+    private func transferMark(_ context: ActivityViewContext<Trip>) -> TransferMark {
+        TransferMark(line: context.state.transferLine ?? "", color: context.state.transferColor ?? "")
     }
     private func soon(_ context: ActivityViewContext<Trip>) -> Bool {
         context.state.left == 1 && !isStale(context) &&

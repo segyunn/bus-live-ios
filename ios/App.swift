@@ -382,6 +382,9 @@ struct BusWeb: UIViewRepresentable {
             if let transfer = data["transfer"] as? String, !transfer.isEmpty {
                 next.transfer = transfer
                 next.transferShort = data["transferShort"] as? Bool ?? false
+                next.transferStops = data["transferStops"] as? [Int]
+                next.transferLine = data["transferLine"] as? String
+                next.transferColor = data["transferColor"] as? String
                 next.transferAt = (data["transferAt"] as? [Double])?.map { Date(timeIntervalSince1970: $0 / 1000) }
             }
             if left == 0, !continues {
@@ -906,7 +909,7 @@ struct BusWeb: UIViewRepresentable {
                     state.slid = false
                     // 긴 환승 안내나 역 이름이 있을 때만 1초 뒤 한 번 더 갱신해요.
                     // 그때는 흐르는 빛도 함께 시작해, 도중의 갱신에 끊기지 않게 해요.
-                    let long = state.transfer?.isEmpty == false || state.diagram.nodes.contains { $0.name.count >= 9 }
+                    let long = state.transfer?.isEmpty == false || state.diagram.nodes.contains { $0.name.count >= 8 }
                     let expires = (state.checkedAt ?? Date()).addingTimeInterval(Trip.freshSeconds(self.rail))
                     if !long, state.stale != true, expires > Date(), state.diagram.waveEnabled == true {
                         self.tick += 1

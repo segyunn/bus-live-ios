@@ -454,6 +454,7 @@
       checkedAt, stale: !!state.locationStale || (checkedAt > 0 && Date.now() - checkedAt > (rail ? 60000 : 25000)),
       boarding, etaSeconds, etaEstimated,
       transfer: transfer?.text || '', transferShort: !!transfer?.short, transferAt: transfer?.at || [],
+      transferStops: transfer?.stops || [], transferLine: transfer?.line || '', transferColor: transfer?.color || '',
       // 길 안내 중이면 승차 도착 뒤에는 하차 알림, 환승역 도착 뒤에는 다음 승차 알림이 이어져요.
       continues: (typeof plainNext === 'function' && !!plainNext()) || (typeof guide !== 'undefined' && !!guide?.shown && !guide.plain
         && (guide.phase === 'wait' || (guide.phase === 'ride' && guide.i < guide.legs.length - 1))),

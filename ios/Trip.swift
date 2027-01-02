@@ -24,6 +24,9 @@ struct Trip: ActivityAttributes {
         // 현재 위치와 번갈아 보여줄 환승 안내. 남은 시간은 그릴 때 transferAt 으로 계산해요.
         var transfer: String? = nil
         var transferShort: Bool? = nil
+        var transferStops: [Int]? = nil
+        var transferLine: String? = nil
+        var transferColor: String? = nil
         var transferAt: [Date]? = nil
         var rotation: Int? = nil
         // 3초 칸이 시작되고 1초 뒤에 켜요. 켜지면 긴 글씨가 왼쪽 부분에서 오른쪽 부분으로 옮겨가요.
