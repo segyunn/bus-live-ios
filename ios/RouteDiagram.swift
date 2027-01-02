@@ -271,11 +271,11 @@ struct RouteCard: View {
     var slid = false
     var nameStep = 0
     private var dotY: CGFloat { density == .island ? 16 : 23 }
-    private var labelTop: CGFloat { density == .island ? 28 : 36 }
+    private var labelTop: CGFloat { density == .island ? 26.5 : 34.5 }
     private var bubbleHeight: CGFloat { density == .island ? 9 : 12 }
-    private var labelFontSize: CGFloat { density == .island ? 9 : 9.5 }
-    // 이름 길이와 무관하게 항상 두 줄 높이로 고정해요.
-    private var labelHeight: CGFloat { labelFontSize * 2.48 }
+    private var labelFontSize: CGFloat { density == .island ? 10.5 : 11 }
+    // 글씨는 키우되 노선도 전체 높이는 종전과 같게 유지해요.
+    private var labelHeight: CGFloat { (density == .island ? 9 : 9.5) * 2.48 + 1.5 }
 
     var body: some View {
         GeometryReader { geometry in
@@ -692,7 +692,26 @@ struct StatusRow: View {
     }
 
     private var transferLabel: Text {
-        var styled = AttributedString(transfer)
+        // 이번 차량의 시간과 남은 정거장만 강조하고, 다음 차량 정보는 흰색 그대로 둬요.
+        var styled = AttributedString()
+        var highlighted = false
+        for (index, part) in transfer.components(separatedBy: " · ").enumerated() {
+            if index > 0 { styled += AttributedString(" · ") }
+            var segment = AttributedString(part)
+            if !highlighted,
+               part.range(of: "^(곧 도착|[0-9]+분)( [0-9]+전)?$", options: .regularExpression) != nil {
+                if let time = part.range(of: "^(곧 도착|[0-9]+분)", options: .regularExpression),
+                   let range = segment.range(of: String(part[time])) {
+                    segment[range].foregroundColor = .liveETA
+                }
+                if let stop = part.range(of: "[0-9]+전$", options: .regularExpression),
+                   let count = Int(part[stop].dropLast()), let range = segment.range(of: String(part[stop])) {
+                    segment[range].foregroundColor = Color(hex: count < 3 ? "#FF6B5E" : "#FFAA4C")
+                }
+                highlighted = true
+            }
+            styled += segment
+        }
         if let range = styled.range(of: "환승 시간 부족") { styled[range].foregroundColor = Color(hex: "#FFAA4C") }
         if !transferMark.line.isEmpty, !transferMark.color.isEmpty, let range = styled.range(of: transferMark.line) {
             styled[range].foregroundColor = Color.liveRoute(transferMark.color)
